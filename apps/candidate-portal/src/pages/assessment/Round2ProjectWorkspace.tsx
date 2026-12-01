@@ -281,7 +281,14 @@ export function Round2ProjectWorkspace({
           const apps = JSON.parse(rawApps);
           if (Array.isArray(apps)) {
             const updated = apps.map((a: any) =>
-              a.id === appId ? { ...a, stage: "REJECTED", assessmentTerminated: true } : a
+              a.id === appId
+                ? {
+                    ...a,
+                    stage: "ON_HOLD",
+                    holdReason: "Round 2 assessment paused & placed on hold after 5 proctoring integrity alerts (pending HR review).",
+                    assessmentTerminated: true,
+                  }
+                : a
             );
             localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
           }
@@ -355,11 +362,11 @@ export function Round2ProjectWorkspace({
   if (isDisqualified) {
     return (
       <div className="mx-auto max-w-2xl py-10">
-        <div className="card border-rose-200 bg-rose-50/70 p-8 text-center space-y-4">
-          <Alert size={36} className="mx-auto text-rose-600" />
-          <h2 className="text-xl font-bold text-rose-950">Assessment Terminated (5/5 Proctoring Violations)</h2>
-          <p className="text-sm text-rose-800">
-            The session recorded 5 integrity violations. Your current deliverables will be logged with the proctoring report for HR review.
+        <div className="card border-amber-200 bg-amber-50/70 p-8 text-center space-y-4">
+          <Alert size={36} className="mx-auto text-amber-600" />
+          <h2 className="text-xl font-bold text-amber-950">Assessment Placed On Hold — Under Review</h2>
+          <p className="text-sm text-amber-900">
+            Your session has been paused and placed on hold for review. Your current deliverables will be logged with the session report, and our team will contact you shortly.
           </p>
           <div className="flex justify-center gap-3">
             <Button loading={submitting} onClick={() => void handleSubmitProject(true)}>

@@ -266,7 +266,14 @@ export function AssessmentRunner({
           const apps = JSON.parse(rawApps);
           if (Array.isArray(apps)) {
             const updated = apps.map((a: any) =>
-              a.id === candidateId ? { ...a, stage: "REJECTED", assessmentTerminated: true } : a
+              a.id === candidateId
+                ? {
+                    ...a,
+                    stage: "ON_HOLD",
+                    holdReason: "Assessment paused & placed on hold after 5 proctoring integrity alerts (pending HR review).",
+                    assessmentTerminated: true,
+                  }
+                : a
             );
             localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
           }
@@ -440,17 +447,16 @@ export function AssessmentRunner({
           <Alert size={44} />
         </span>
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 rounded-full bg-rose-100 px-3.5 py-1 text-xs font-bold text-rose-800">
+          <div className="inline-flex items-center gap-2 rounded-full bg-amber-100 px-3.5 py-1 text-xs font-bold text-amber-800">
             <Shield size={14} />
-            <span>EXAMINATION TERMINATED · AUTOMATIC DISQUALIFICATION</span>
+            <span>ASSESSMENT ON HOLD · UNDER REVIEW</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight">
-            Assessment Disqualified by BrutalAssessAI™
+            Assessment Placed On Hold
           </h1>
           <p className="text-ink-muted text-sm max-w-xl mx-auto leading-relaxed">
-            Your examination was terminated because <strong>5 security integrity violations</strong> were recorded by
-            the proctoring engine. Candidate <strong>{candidateName}</strong> for <strong>{jobTitle}</strong> has been
-            marked as <strong>REJECTED</strong>.
+            Your assessment for <strong>{jobTitle}</strong> has been paused and placed on hold for review. Our hiring
+            team will review your session details and contact you with next steps.
           </p>
         </div>
 

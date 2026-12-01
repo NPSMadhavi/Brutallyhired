@@ -57,7 +57,7 @@ export function AssessmentsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[32px]">{t("assessment.list")}</h1>
         <span className="rounded-full bg-teal-50 border border-teal-200 px-3 py-1 text-xs font-bold text-teal-800">
-          Proctored by BrutalAssessAI™
+          Proctored by Talentra AI
         </span>
       </div>
       {items.length === 0 ? (
@@ -74,8 +74,8 @@ export function AssessmentsPage() {
                     {t("assessment.minutes", { count: a.durationMinutes })} · {t("assessment.closes", { date: f.dateTime(a.dueAt) })}
                   </span>
                 </div>
-                <Pill tone={isTerminated ? "red" : a.status === "SUBMITTED" ? "teal" : a.status === "INVITED" || a.status === "IN_PROGRESS" ? "amber" : "gray"}>
-                  {isTerminated ? "Terminated" : a.status === "INVITED" ? "Ready to Start" : t(`assessment.status.${a.status}`)}
+                <Pill tone={isTerminated ? "amber" : a.status === "SUBMITTED" ? "teal" : a.status === "INVITED" || a.status === "IN_PROGRESS" ? "amber" : "gray"}>
+                  {isTerminated ? "On Hold" : a.status === "INVITED" ? "Ready to Start" : t(`assessment.status.${a.status}`)}
                 </Pill>
                 <Arrow className="text-ink-muted" />
               </Link>

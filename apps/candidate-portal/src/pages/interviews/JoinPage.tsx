@@ -116,6 +116,26 @@ export function JoinPage() {
             violationCount: next.length,
           }),
         }).catch(() => {});
+        if (next.length >= 5) {
+          try {
+            const rawApps = localStorage.getItem("bh_admin_applications");
+            if (rawApps) {
+              const apps = JSON.parse(rawApps);
+              if (Array.isArray(apps)) {
+                const updated = apps.map((a: any) =>
+                  a.id === appId
+                    ? {
+                        ...a,
+                        stage: "ON_HOLD",
+                        holdReason: "Interview paused & placed on hold after 5 proctoring integrity alerts (pending HR review).",
+                      }
+                    : a
+                );
+                localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+              }
+            }
+          } catch {}
+        }
         return next;
       });
     },
@@ -227,6 +247,26 @@ export function JoinPage() {
             },
           }),
         }).catch(() => {});
+        if (next.length >= 5) {
+          try {
+            const rawApps = localStorage.getItem("bh_admin_applications");
+            if (rawApps) {
+              const apps = JSON.parse(rawApps);
+              if (Array.isArray(apps)) {
+                const updated = apps.map((a: any) =>
+                  a.id === appId
+                    ? {
+                        ...a,
+                        stage: "ON_HOLD",
+                        holdReason: "Interview paused & placed on hold after 5 proctoring integrity alerts (pending HR review).",
+                      }
+                    : a
+                );
+                localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+              }
+            }
+          } catch {}
+        }
         return next;
       });
     };

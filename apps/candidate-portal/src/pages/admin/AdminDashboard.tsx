@@ -992,10 +992,10 @@ export function AdminDashboard() {
       if (app.assessmentTerminated) {
         items.push({
           id: `term-${app.id}`,
-          title: `Proctoring Alert: ${app.candidateName || app.email} disqualified`,
-          detail: `${app.jobTitle} • 5 integrity violations recorded`,
+          title: `Proctoring Alert: ${app.candidateName || app.email} placed on hold`,
+          detail: `${app.jobTitle} • 5 integrity alerts recorded (pending review)`,
           time: app.submittedAt || "Recent",
-          tone: "danger",
+          tone: "warn",
           targetTab: "candidates",
           appId: app.id,
         });
@@ -1533,7 +1533,7 @@ export function AdminDashboard() {
 
   // Rejection & Hold modal state (Diagram 1)
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
-  const [rejectActionType, setRejectActionType] = useState<"REJECTED" | "ON_HOLD">("REJECTED");
+  const [rejectActionType, setRejectActionType] = useState<"REJECTED" | "ON_HOLD">("ON_HOLD");
   const [selectedRejectReason, setSelectedRejectReason] = useState(REJECTION_REASONS[0]?.label || "");
   const [rejectCustomNote, setRejectCustomNote] = useState("");
 
@@ -1878,8 +1878,8 @@ export function AdminDashboard() {
           a.id === targetSession.candidateId || a.candidateName === targetSession.candidateName
             ? {
               ...a,
-              stage: "REJECTED",
-              rejectionReason: "BrutalAssessAI™ proctoring audit failure / policy violation",
+              stage: "ON_HOLD",
+              holdReason: "Proctoring audit review — placed on hold for HR decision",
             }
             : a
         );

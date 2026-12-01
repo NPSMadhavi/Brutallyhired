@@ -589,13 +589,13 @@ export function AssessmentPage() {
 
   if (isAlreadyTerminated && !attempt && !round2Started) {
     return (
-      <div className="card mx-auto max-w-xl flex flex-col items-center gap-4 p-8 text-center border-2 border-rose-200 bg-rose-50/30">
-        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-rose-100 text-rose-700">
+      <div className="card mx-auto max-w-xl flex flex-col items-center gap-4 p-8 text-center border-2 border-amber-200 bg-amber-50/30">
+        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-700">
           <Alert size={34} />
         </span>
-        <h1 className="text-2xl font-bold text-ink">Assessment Terminated</h1>
+        <h1 className="text-2xl font-bold text-ink">Assessment On Hold</h1>
         <p className="text-sm text-ink-muted">
-          This examination has already been terminated due to integrity policy violations and cannot be restarted.
+          This assessment is currently on hold for review. Our team will contact you with next steps.
         </p>
         <Link
           to={`/${tenant.slug}/applications/${appId}`}

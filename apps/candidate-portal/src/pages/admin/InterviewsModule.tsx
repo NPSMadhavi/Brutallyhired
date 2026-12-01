@@ -34,7 +34,8 @@ export interface InterviewItem {
   scheduledAt: string;
   interviewerName: string;
   roundNumber?: number; // 1, 2, 3...
-  status?: "PENDING" | "IN_PROGRESS" | "COMPLETED" | "SCHEDULED";
+  status?: "PENDING" | "IN_PROGRESS" | "COMPLETED" | "SCHEDULED" | "ON_HOLD";
+  holdReason?: string;
   meetingUrl?: string;
   candidateId?: string;
   updatedOn?: string;
@@ -74,6 +75,8 @@ export function InterviewsModule({
   // 2. INTERVIEWS STATE (Persisted via existing bh_admin_interviews key)
   const [ctcModalInterview, setCtcModalInterview] = useState<InterviewItem | null>(null);
   const [ctcInput, setCtcInput] = useState<string>("1800000");
+  const [holdInterview, setHoldInterview] = useState<InterviewItem | null>(null);
+  const [holdReasonInput, setHoldReasonInput] = useState<string>("");
 
   const [interviews, setInterviews] = useState<InterviewItem[]>(() => {
     const saved = localStorage.getItem("bh_admin_interviews");
@@ -411,7 +414,7 @@ export function InterviewsModule({
 
   return (
     <div className="space-y-6">
-      {!scheduleModalOpen && !ctcModalInterview ? (
+      {!scheduleModalOpen && !ctcModalInterview && !holdInterview ? (
         <>
       {/* CLEAN HEADER (notifications live in top command bar; candidates book their own slots) */}
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -501,6 +504,7 @@ export function InterviewsModule({
             const isCompleted = status === "COMPLETED";
             const isInProgress = status === "IN_PROGRESS";
             const isScheduled = status === "SCHEDULED";
+            const isOnHold = status === "ON_HOLD";
             const lobbyMatch = lobbyNotifs.find(
               (n) =>
                 n.candidateName?.toLowerCase() === int.candidateName?.toLowerCase() &&
@@ -538,6 +542,11 @@ export function InterviewsModule({
                     <p className="text-xs text-ink-muted truncate mt-0.5">
                       {int.roundName} • {int.jobTitle}
                     </p>
+                    {isOnHold && int.holdReason && (
+                      <p className="text-[11px] font-medium text-amber-800 mt-1">
+                        On Hold Reason: {int.holdReason}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -548,6 +557,8 @@ export function InterviewsModule({
                     className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                       isCompleted
                         ? "bg-emerald-50 text-emerald-700"
+                        : isOnHold
+                        ? "bg-amber-100 text-amber-900"
                         : isInProgress
                         ? "bg-amber-50 text-amber-800"
                         : isScheduled
@@ -555,8 +566,21 @@ export function InterviewsModule({
                         : "bg-slate-100 text-slate-700"
                     }`}
                   >
-                    {isCompleted ? "Completed" : isInProgress ? "In Progress" : isScheduled ? "Scheduled" : status}
+                    {isCompleted ? "Completed" : isOnHold ? "On Hold" : isInProgress ? "In Progress" : isScheduled ? "Scheduled" : status}
                   </span>
+
+                  {!isCompleted && !isOnHold && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHoldReasonInput(int.holdReason || "");
+                        setHoldInterview(int);
+                      }}
+                      className="rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold px-3 py-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Put On Hold
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -776,6 +800,71 @@ export function InterviewsModule({
             <Button type="submit">Schedule Round</Button>
           </div>
         </form>
+          </Card>
+        </div>
+      ) : holdInterview ? (
+        <div className="space-y-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => setHoldInterview(null)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-ink transition-colors cursor-pointer"
+              >
+                <span>&larr; Back to Interviews</span>
+              </button>
+              <h1 className="text-2xl font-bold tracking-tight text-ink">
+                Place Interview On Hold — {holdInterview.candidateName}
+              </h1>
+              <p className="text-xs text-ink-muted">
+                {holdInterview.roundName} • {holdInterview.jobTitle}
+              </p>
+            </div>
+          </div>
+          <Card className="w-full max-w-2xl p-6 border-line space-y-4">
+            <Field label="Reason for Placing On Hold">
+              <textarea
+                rows={4}
+                value={holdReasonInput}
+                onChange={(e) => setHoldReasonInput(e.target.value)}
+                placeholder="Enter the reason for putting this interview and candidate on hold (e.g., pending panel calibration, proctoring review, or candidate reschedule request)..."
+                className="w-full rounded-xl border border-line bg-surface p-3 text-xs text-ink focus:border-brand focus:outline-none"
+              />
+            </Field>
+            <div className="flex justify-end gap-2 pt-2 border-t border-line">
+              <Button variant="ghost" onClick={() => setHoldInterview(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                disabled={!holdReasonInput.trim()}
+                onClick={() => {
+                  const reason = holdReasonInput.trim();
+                  setInterviews((prev) =>
+                    prev.map((item) =>
+                      item.id === holdInterview.id
+                        ? { ...item, status: "ON_HOLD", holdReason: reason, updatedOn: "Put on hold" }
+                        : item
+                    )
+                  );
+                  const updatedApps = applications.map((a) =>
+                    a.id === holdInterview.candidateId ||
+                    a.candidateName === holdInterview.candidateName ||
+                    (holdInterview.candidateEmail && a.email === holdInterview.candidateEmail)
+                      ? { ...a, stage: "ON_HOLD", holdReason: reason }
+                      : a
+                  );
+                  onUpdateApplications?.(updatedApps);
+                  localStorage.setItem("bh_admin_applications", JSON.stringify(updatedApps));
+                  setNotice(`✓ Interview & candidate ${holdInterview.candidateName} placed on hold.`);
+                  setTimeout(() => setNotice(""), 3500);
+                  setHoldInterview(null);
+                  setHoldReasonInput("");
+                }}
+              >
+                Confirm Put On Hold
+              </Button>
+            </div>
           </Card>
         </div>
       ) : (
