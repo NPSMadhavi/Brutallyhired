@@ -13,6 +13,7 @@ import {
   type SubmissionFile,
 } from "../services/round2Ai.service.js";
 import { ah, notFound } from "../utils/errors.js";
+import { logger } from "../utils/logger.js";
 import { tenantOf } from "../utils/request.js";
 
 /**
@@ -434,21 +435,62 @@ export const submitRound1 = ah(async (req, res) => {
     });
   }
 
+  const requiredScore = tenant.eligibilityThreshold ?? 70;
+  const passedRound1 = !disqualified && autoScore >= requiredScore;
+  const nextStage = passedRound1 ? "INTERVIEW" : "ROUND1_PENDING_HR_APPROVAL";
+
   await prisma.assessmentInvite.update({
     where: { id: invite.id },
-    data: { status: "SUBMITTED" },
+    data: {
+      status: "SUBMITTED",
+      ...(passedRound1 ? { hrReviewStatus: "APPROVED", hrReviewedAt: now } : {}),
+    },
   });
 
-  // Always transition to ROUND1_PENDING_HR_APPROVAL; AI must wait for HR decision
   await prisma.application.update({
     where: { id: app.id },
-    data: { stage: "ROUND1_PENDING_HR_APPROVAL" },
+    data: { stage: nextStage },
   });
+
+  if (passedRound1) {
+    const existingR2 = await prisma.interviewRound.findFirst({
+      where: { applicationId: app.id, sequence: 2 },
+    });
+    if (!existingR2) {
+      await prisma.interviewRound.create({
+        data: {
+          applicationId: app.id,
+          sequence: 2,
+          title: "Round 2: Technical & System Deep-Dive",
+          description: "Book your preferred slot for Round 2.",
+          durationMinutes: 60,
+          status: "AWAITING_BOOKING",
+          roomName: `bh-r2-${app.id.slice(-8)}-${crypto.randomBytes(3).toString("hex")}`,
+        },
+      });
+    }
+
+    const slotUrlPath = `/${tenant.slug}/applications/${app.id}/interviews`;
+    void sendTrackedTemplate({
+      tenantId: tenant.id,
+      applicationId: app.id,
+      to: app.user.email,
+      template: "interview_invited",
+      tenant,
+      vars: { jobTitle: app.job.title, roundTitle: "Round 2: Technical & System Deep-Dive" },
+      subject: `Congratulations! Selected & Shortlisted for Next Round — Book Your Slot (${app.job.title})`,
+      heading: `Congratulations! You Are Selected & Shortlisted for the Next Round`,
+      body: `Dear ${app.user.displayName || "Candidate"},\n\nCongratulations! Our AI evaluation of your Round 1 Assessment (${autoScore}/100) met the required score for ${app.job.title}.\n\nYou have been selected and shortlisted for the next round! Please click below to set and book your preferred slot for the next round in your candidate portal.`,
+      path: slotUrlPath,
+      dedupKey: `r1-autopass-r2-${invite.id}`,
+    }).catch((err) => logger.warn({ err, applicationId: app.id }, "Auto-shortlist email failed"));
+  }
 
   await internalEvent(app.id, "assessment_submitted", {
     inviteId: invite.id,
     attemptId,
     autoScore,
+    passedRound1,
     proctoringCount,
     disqualified: Boolean(disqualified),
   }, app.userId);
@@ -460,8 +502,9 @@ export const submitRound1 = ah(async (req, res) => {
     autoScore,
     earnedPoints,
     totalPoints,
+    passedRound1,
     round1Report,
-    stage: "ROUND1_PENDING_HR_APPROVAL",
+    stage: nextStage,
   });
 });
 
@@ -1320,14 +1363,15 @@ export const decideRound3 = ah(async (req, res) => {
 export const submitScreeningAuto = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const { appId } = req.params;
-  const { answers = [] } = req.body || {};
+  const { answers = [], screeningThreshold } = req.body || {};
 
   const app = await prisma.application.findFirst({
     where: { id: appId, tenantId: tenant.id },
   });
   if (!app) throw notFound("application");
 
-  const result = await evaluateScreeningAndAutomate(app.id, Array.isArray(answers) ? answers : []);
+  const threshold = typeof screeningThreshold === "number" && screeningThreshold > 0 ? screeningThreshold : 70;
+  const result = await evaluateScreeningAndAutomate(app.id, Array.isArray(answers) ? answers : [], threshold);
   res.json({ ok: true, ...result });
 });
 

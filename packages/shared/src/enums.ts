@@ -47,6 +47,14 @@ export const PROCTORING_EVENT_TYPES = [
   "session_started", "camera_denied", "camera_ended", "screen_denied", "screen_ended", "screen_not_monitor",
   "tab_hidden", "tab_visible", "window_blur", "window_focus", "fullscreen_exit", "fullscreen_enter",
   "copy", "paste", "multiple_displays", "network_offline", "network_online", "session_submitted",
+  "consent_granted", "preflight_passed", "preflight_failed", "baseline_captured", "exam_paused", "exam_resumed", "exam_terminated", "exam_warning",
+  "livekit_connected", "livekit_disconnected", "monitoring_degradation",
+  "identity_verified", "face_absent", "multiple_faces", "face_mismatch", "liveness_failed", "face_occluded",
+  "identity_mismatch_suspected", "camera_disconnected", "ai_processing_degraded", "ai_processing_unavailable", "baseline_missing", "frame_processing_failed",
+  "gaze_away_sustained", "head_pose_deviation", "phone_detected", "prohibited_object_detected", "additional_person_detected",
+  "body_not_visible", "upper_body_out_of_frame", "body_visibility_low", "body_occluded", "candidate_too_far_from_camera", "body_pose_unavailable",
+  "eye_closure_sustained", "talking_activity_detected", "audio_activity_detected", "camera_obstructed",
+  "camera_frozen", "screen_capture_stopped", "microphone_disconnected", "evidence_purged", "risk_aggregation_alert",
 ] as const;
 export type ProctoringEventType = (typeof PROCTORING_EVENT_TYPES)[number];
 

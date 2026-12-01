@@ -31,11 +31,22 @@ import { NotFoundPage } from "@/pages/RootPages";
 
 // The video room pulls in LiveKit; load it only when someone joins.
 const JoinPage = lazy(() => import("@/pages/interviews/JoinPage").then((m) => ({ default: m.JoinPage })));
+const AdminInterviewRoomPage = lazy(() =>
+  import("@/pages/admin/AdminInterviewRoomPage").then((m) => ({ default: m.AdminInterviewRoomPage }))
+);
 
 const router = createBrowserRouter([
   { path: "/", element: <SignInPage /> },
   { path: "/signin", element: <SignInPage /> },
   { path: "/admin/login", element: <AdminDashboard /> },
+  {
+    path: "/admin/interview-room",
+    element: (
+      <Suspense fallback={<PageLoader />}>
+        <AdminInterviewRoomPage />
+      </Suspense>
+    ),
+  },
   { path: "/admin", element: <AdminDashboard /> },
   { path: "/admin/*", element: <AdminDashboard /> },
   { path: "/dashboard", element: <AdminDashboard /> },
@@ -47,6 +58,14 @@ const router = createBrowserRouter([
     element: <TenantLayout />,
     children: [
       { index: true, element: <Navigate to="applications" replace /> },
+      {
+        path: "admin/interview-room",
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <AdminInterviewRoomPage />
+          </Suspense>
+        ),
+      },
       { path: "admin", element: <AdminDashboard /> },
       { path: "admin/*", element: <AdminDashboard /> },
       { path: "dashboard", element: <AdminDashboard /> },

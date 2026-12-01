@@ -3,8 +3,10 @@ import { Link } from "react-router-dom";
 import { clsx } from "clsx";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
-import { Alert, Check, File, Plus, Shield, Sparkle, Trash, Upload } from "@/components/ui/icons";
+import { Alert, File, Shield, Sparkle } from "@/components/ui/icons";
 import type { useProctoring } from "@/hooks/useProctoring";
+import { useProctoringLab } from "@/hooks/useProctoringLab";
+import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import type { ProctoringViolationReport } from "./AssessmentRunner";
 
 export interface Round2TaskSpecDto {
@@ -61,7 +63,7 @@ export function Round2ProjectWorkspace({
   const tenant = useTenantCtx();
   const spec = project.taskSpec;
 
-  const [files, setFiles] = useState<Array<{ filename: string; language: string; content: string }>>(() => {
+  const [files] = useState<Array<{ filename: string; language: string; content: string }>>(() => {
     try {
       const draft = localStorage.getItem(`bh_r2_draft_${appId}`);
       if (draft) {
@@ -71,11 +73,9 @@ export function Round2ProjectWorkspace({
     } catch {}
     return spec.starterFiles?.length
       ? spec.starterFiles
-      : [{ filename: "src/index.ts", language: "typescript", content: "// Implement your solution here\n" }];
+      : [{ filename: "src/index.ts", language: "typescript", content: "// External IDE implementation\n" }];
   });
 
-  const [activeFileIdx, setActiveFileIdx] = useState(0);
-  const [newFileName, setNewFileName] = useState("");
   const [architectureNotes, setArchitectureNotes] = useState<string>(() => {
     try {
       const draft = localStorage.getItem(`bh_r2_draft_${appId}`);
@@ -90,7 +90,8 @@ export function Round2ProjectWorkspace({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
-  const [clientCheckMsg, setClientCheckMsg] = useState<string | null>(null);
+  const [hrOutputConfirmed, setHrOutputConfirmed] = useState(false);
+  const hrEmail = "chandra2001ks@gmail.com";
 
   // Timer based on startedAt + durationMinutes
   const [leftSeconds, setLeftSeconds] = useState(() => {
@@ -140,6 +141,24 @@ export function Round2ProjectWorkspace({
       if (now - lastViolationTime.current < 1500) return;
       lastViolationTime.current = now;
 
+      const normType = eventType.toUpperCase();
+      if (normType.includes("GAZE")) {
+        const key = `bh_r2_gaze_warns_${appId}`;
+        const cnt = Number(sessionStorage.getItem(key) || "0") + 1;
+        sessionStorage.setItem(key, String(cnt));
+        if (cnt <= 5) return;
+        description = `Repeated Eye Gaze Deviation (exceeded 5 warnings): ${description}`;
+        severity = "CRITICAL";
+      }
+      if (normType.includes("HEAD")) {
+        const key = `bh_r2_head_warns_${appId}`;
+        const cnt = Number(sessionStorage.getItem(key) || "0") + 1;
+        sessionStorage.setItem(key, String(cnt));
+        if (cnt <= 5) return;
+        description = `Repeated Head Movement (exceeded 5 warnings): ${description}`;
+        severity = "CRITICAL";
+      }
+
       setViolationReports((prev) => {
         if (prev.length >= 5) return prev;
         const num = prev.length + 1;
@@ -154,6 +173,54 @@ export function Round2ProjectWorkspace({
         };
         const updated = [...prev, nextReport];
 
+        try {
+          localStorage.setItem(`bh_proctoring_reports_${appId}`, JSON.stringify(updated));
+          const rawSess = localStorage.getItem("bh_assessment_sessions");
+          const sessions = rawSess ? JSON.parse(rawSess) : [];
+          const arr = Array.isArray(sessions) ? sessions : [];
+          const existingIdx = arr.findIndex((s: any) => s.candidateId === appId && s.roundNumber === 2);
+          const auditEvent = {
+            id: nextReport.id,
+            type: nextReport.eventType,
+            description: nextReport.description,
+            severity: nextReport.severity,
+            source: nextReport.source,
+            timestamp: nextReport.timestamp,
+          };
+          if (existingIdx >= 0) {
+            arr[existingIdx] = {
+              ...arr[existingIdx],
+              riskScore: Math.min(100, updated.length * 20),
+              riskLevel: updated.length >= 3 ? "HIGH" : "LOW",
+              status: updated.length >= 5 ? "FLAGGED_REVIEW" : arr[existingIdx].status,
+              auditTrail: [...(arr[existingIdx].auditTrail || []), auditEvent],
+            };
+          } else {
+            arr.unshift({
+              id: `sess-r2-${appId}`,
+              candidateId: appId,
+              candidateName,
+              candidateEmail,
+              assessmentTitle: `Round 2: ${spec.title}`,
+              roundNumber: 2,
+              mode: "STANDARD_WEB",
+              status: updated.length >= 3 ? "FLAGGED_REVIEW" : "IN_PROGRESS",
+              aiSignals: {
+                faceVisibilityPct: Math.max(50, 95 - updated.length * 9),
+                extraPersonsCount: 0,
+                phoneDetected: eventType.includes("phone"),
+                monitorCount: hardwareState.displaysCount,
+                focusLossCount: 0,
+                interruptionsCount: updated.length,
+              },
+              riskScore: Math.min(100, updated.length * 20),
+              riskLevel: updated.length >= 3 ? "HIGH" : "LOW",
+              auditTrail: [auditEvent],
+            });
+          }
+          localStorage.setItem("bh_assessment_sessions", JSON.stringify(arr));
+        } catch {}
+
         fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
@@ -162,9 +229,12 @@ export function Round2ProjectWorkspace({
             candidateName,
             candidateEmail,
             jobTitle,
-            report: nextReport,
-            totalViolations: updated.length,
-            isDisqualified: updated.length >= 5,
+            eventType,
+            description,
+            severity: nextReport.severity,
+            violationCount: updated.length,
+            hardwareSnapshot: hardwareState,
+            evidenceData: { incidentNumber: num, source, round: 2, timestamp: nextReport.timestamp },
           }),
         }).catch(() => {});
 
@@ -178,22 +248,51 @@ export function Round2ProjectWorkspace({
   );
 
   // Browser focus & visibility proctoring
+  const proctoringLab = useProctoringLab({
+    roundLabel: "Round 2 (Coding)",
+    candidateName,
+    onViolation: recordViolation,
+  });
+
+  const camPreviewRef = useRef<HTMLVideoElement>(null);
+
   useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) {
-        recordViolation("TAB_SWITCH", "Candidate switched away from the Round 2 workspace tab.", "HIGH", "BROWSER_FOCUS");
-      }
-    };
-    const onBlur = () => {
-      recordViolation("WINDOW_BLUR", "Round 2 assessment window lost active focus.", "MEDIUM", "BROWSER_FOCUS");
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("blur", onBlur);
+    if (camPreviewRef.current && proctor.camera) {
+      camPreviewRef.current.srcObject = proctor.camera;
+    }
+  }, [proctor.camera]);
+
+  useEffect(() => {
+    if (proctor.camera && !finishedRef.current && !isDisqualified) {
+      void proctoringLab.start(proctor.camera);
+    }
     return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("blur", onBlur);
+      void proctoringLab.stop();
     };
-  }, [recordViolation]);
+  }, [proctor.camera, isDisqualified]);
+
+  useEffect(() => {
+    if (isDisqualified || violationReports.length >= 5) {
+      finishedRef.current = true;
+      try {
+        localStorage.setItem(`bh_assessment_disqualified_${appId}`, "1");
+        const rawApps = localStorage.getItem("bh_admin_applications");
+        if (rawApps) {
+          const apps = JSON.parse(rawApps);
+          if (Array.isArray(apps)) {
+            const updated = apps.map((a: any) =>
+              a.id === appId ? { ...a, stage: "REJECTED", assessmentTerminated: true } : a
+            );
+            localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+          }
+        }
+      } catch {}
+      void proctoringLab.stop();
+      void proctor.stop();
+    }
+  }, [isDisqualified, violationReports.length, appId]);
+  // Tab-switch & window-blur are intentionally disabled in Round 2 so candidates can use external IDEs.
+  // Full-screen share ("monitor"), Proctoring-Lab Vision AI, and Port Monitor 4899 remain active.
 
   // Port Monitor 4899 polling
   useEffect(() => {
@@ -211,72 +310,14 @@ export function Round2ProjectWorkspace({
           if (data.displays?.count > 1) {
             recordViolation("MULTI_DISPLAY", `External display detected (${data.displays.count} monitors).`, "HIGH", "DISPLAY_GUARD");
           }
+          if (data.usb?.hasDataPort || (Array.isArray(data.usb?.devices) && data.usb.devices.some((d: any) => d.dataCapable !== false))) {
+            recordViolation("EXTERNAL_DATA_PORT", "External data-transfer port/device detected by Port Monitor.", "CRITICAL", "PORT_MONITOR");
+          }
         }
       } catch {}
     }, 3000);
     return () => window.clearInterval(id);
   }, [recordViolation]);
-
-  const handleAddFile = () => {
-    const clean = newFileName.trim();
-    if (!clean) return;
-    if (files.some((f) => f.filename === clean)) {
-      setActiveFileIdx(files.findIndex((f) => f.filename === clean));
-      setNewFileName("");
-      return;
-    }
-    const ext = clean.split(".").pop()?.toLowerCase() || "ts";
-    const lang = ext === "py" ? "python" : ext === "json" ? "json" : ext === "md" ? "markdown" : "typescript";
-    setFiles((prev) => [...prev, { filename: clean, language: lang, content: "" }]);
-    setActiveFileIdx(files.length);
-    setNewFileName("");
-  };
-
-  const handleUploadFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    if (!fileList || fileList.length === 0) return;
-    const loaded: Array<{ filename: string; language: string; content: string }> = [];
-    for (const f of Array.from(fileList)) {
-      if (f.size > 512_000) continue;
-      const text = await f.text();
-      loaded.push({
-        filename: f.name,
-        language: f.name.endsWith(".py") ? "python" : "typescript",
-        content: text,
-      });
-    }
-    if (loaded.length > 0) {
-      setFiles((prev) => {
-        const next = [...prev];
-        for (const item of loaded) {
-          const idx = next.findIndex((x) => x.filename === item.filename);
-          if (idx >= 0) next[idx] = item;
-          else next.push(item);
-        }
-        return next;
-      });
-    }
-    e.target.value = "";
-  };
-
-  const runQuickValidation = () => {
-    const nonEmpty = files.filter((f) => f.content.trim().length > 15);
-    if (nonEmpty.length === 0) {
-      setClientCheckMsg("Warning: Please implement code in at least one source file before submitting.");
-      return;
-    }
-    let unbalanced = 0;
-    for (const f of nonEmpty) {
-      const open = (f.content.match(/\{/g) || []).length;
-      const close = (f.content.match(/\}/g) || []).length;
-      if (open !== close) unbalanced++;
-    }
-    if (unbalanced > 0) {
-      setClientCheckMsg(`Check warning: ${unbalanced} file(s) may have unbalanced curly braces.`);
-    } else {
-      setClientCheckMsg(`Ready: ${nonEmpty.length} implemented file(s) and ${architectureNotes.trim().length} chars of rationale.`);
-    }
-  };
 
   const handleSubmitProject = async (forcedDisqualified = false) => {
     if (finishedRef.current) return;
@@ -299,6 +340,7 @@ export function Round2ProjectWorkspace({
       if (!res.ok) {
         throw new Error(data?.error || "Failed to submit Round 2 project.");
       }
+      await proctoringLab.stop();
       proctor.stop();
       localStorage.removeItem(`bh_r2_draft_${appId}`);
       onSubmitted({ aiReport: data.aiReport });
@@ -333,8 +375,7 @@ export function Round2ProjectWorkspace({
   }
 
   const mm = String(Math.floor(leftSeconds / 60)).padStart(2, "0");
-  const ss = String(leftSeconds % 60).padStart(2, "0");
-  const curFile = files[activeFileIdx] ?? files[0]!;
+  const ss = String(Math.floor(leftSeconds % 60)).padStart(2, "0");
 
   return (
     <div className="flex flex-col gap-5 pb-12">
@@ -360,9 +401,31 @@ export function Round2ProjectWorkspace({
           >
             {mm}:{ss}
           </div>
-          <Button onClick={() => setConfirmSubmit(true)}>Submit Deliverables</Button>
+          <Button disabled={!hrOutputConfirmed} onClick={() => setConfirmSubmit(true)}>
+            Submit Deliverables
+          </Button>
         </div>
       </header>
+
+      {/* Left-aligned HR Gmail Output Submission Confirmation Bar */}
+      <div className="card border-brand/25 bg-blue-50/40 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <label className="flex items-start gap-2.5 text-xs text-ink cursor-pointer">
+          <input
+            type="checkbox"
+            checked={hrOutputConfirmed}
+            onChange={(e) => setHrOutputConfirmed(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-line text-brand focus:ring-brand"
+          />
+          <span>
+            Send your output pages, screenshots, and project files to{" "}
+            <strong className="font-mono text-brand">{hrEmail}</strong>. Tick this box to confirm you have sent the outputs to{" "}
+            <strong>{hrEmail}</strong> before submitting.
+          </span>
+        </label>
+        <span className="text-[11px] font-semibold text-ink-muted">
+          {hrOutputConfirmed ? "Ready to submit ✓" : "Tick checkbox to enable Submit"}
+        </span>
+      </div>
 
       {confirmSubmit && (
         <div className="card border-brand/30 bg-brand-soft/40 p-5 flex flex-wrap items-center justify-between gap-4">
@@ -441,89 +504,14 @@ export function Round2ProjectWorkspace({
             )}
           </section>
 
-          {/* Code Files Workspace */}
+          {/* Architecture Notes & External IDE Instructions (No Built-in IDE) */}
           <section className="card p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-base font-bold text-ink flex items-center gap-2">
-                <File size={16} className="text-brand" /> Source Code & Project Deliverables
-              </h2>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-canvas">
-                  <Upload size={14} /> Upload Source Files
-                  <input type="file" multiple className="hidden" onChange={(e) => void handleUploadFiles(e)} />
-                </label>
-                <Button variant="ghost" onClick={runQuickValidation}>
-                  <Check size={14} /> Quick Check
-                </Button>
-              </div>
-            </div>
-
-            {clientCheckMsg && (
-              <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-medium text-blue-900">
-                {clientCheckMsg}
-              </div>
-            )}
-
-            {/* File Tabs */}
-            <div className="flex flex-wrap items-center gap-2 border-b border-line-soft pb-3">
-              {files.map((f, idx) => (
-                <div
-                  key={f.filename}
-                  className={clsx(
-                    "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-mono",
-                    idx === activeFileIdx ? "border-ink bg-ink text-white" : "border-line bg-canvas text-ink-2",
-                  )}
-                >
-                  <button type="button" onClick={() => setActiveFileIdx(idx)} className="font-semibold">
-                    {f.filename}
-                  </button>
-                  {files.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFiles((prev) => prev.filter((_, i) => i !== idx));
-                        setActiveFileIdx(0);
-                      }}
-                      className="opacity-70 hover:opacity-100"
-                      title="Remove file"
-                    >
-                      <Trash size={12} />
-                    </button>
-                  )}
-                </div>
-              ))}
-              <div className="flex items-center gap-1">
-                <input
-                  type="text"
-                  value={newFileName}
-                  onChange={(e) => setNewFileName(e.target.value)}
-                  placeholder="e.g. src/utils.ts"
-                  className="h-8 w-36 rounded-lg border border-line px-2.5 text-xs font-mono"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddFile}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-xs font-semibold hover:bg-canvas"
-                >
-                  <Plus size={12} /> Add
-                </button>
-              </div>
-            </div>
-
-            {curFile && (
-              <textarea
-                rows={16}
-                spellCheck={false}
-                value={curFile.content}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setFiles((prev) => prev.map((item, idx) => (idx === activeFileIdx ? { ...item, content: val } : item)));
-                }}
-                className="w-full rounded-xl border border-line-2 bg-slate-950 p-4 font-mono text-[13px] leading-relaxed text-slate-100 focus:border-brand focus:outline-none"
-                placeholder="// Write your implementation here..."
-              />
-            )}
-
+            <h2 className="text-base font-bold text-ink flex items-center gap-2">
+              <File size={16} className="text-brand" /> External IDE &amp; Deliverable Notes
+            </h2>
+            <p className="text-xs text-ink-muted">
+              Work in your preferred local IDE (VS Code, PyCharm, IntelliJ, etc.) while keeping full-screen sharing active. Tab switching is permitted for external IDE work.
+            </p>
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-ink">Architecture & Implementation Rationale</label>
@@ -559,65 +547,45 @@ export function Round2ProjectWorkspace({
           </section>
         </div>
 
-        {/* Proctoring Sidebar (Consistent with Round 1) */}
+        {/* Essential Camera & Screen View Sidebar */}
         <aside className="flex flex-[1_1_280px] flex-col gap-4">
-          <section className="card flex flex-col gap-3 p-4 bg-gradient-to-br from-white to-blue-50/40 border border-blue-100">
+          <section className="card flex flex-col gap-3 p-4">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 font-bold text-xs text-ink">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>BrutalAssessAI™ Telemetry</span>
+                <span>Camera & Screen View</span>
               </span>
-              <span
-                className={clsx(
-                  "rounded-full text-[10px] font-bold px-2 py-0.5",
-                  hardwareState.isOnline ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800",
-                )}
-              >
-                {hardwareState.isOnline ? "PORT MONITOR 4899" : "WEB TELEMETRY"}
+              <span className="rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5">
+                {proctor.checks.screen === "ok" ? "Screen Shared" : "Screen Active"}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-lg bg-white p-2 border border-line">
-                <span className="text-[10px] text-ink-muted uppercase block font-medium">External Ports</span>
-                <strong className="text-ink text-xs block mt-0.5">{hardwareState.usbCount} USB Devices</strong>
-              </div>
-              <div className="rounded-lg bg-white p-2 border border-line">
-                <span className="text-[10px] text-ink-muted uppercase block font-medium">Active Displays</span>
-                <strong className="text-ink text-xs block mt-0.5">{hardwareState.displaysCount} Monitored</strong>
-              </div>
-              <div className="rounded-lg bg-white p-2 border border-line">
-                <span className="text-[10px] text-ink-muted uppercase block font-medium">Power Source</span>
-                <strong className="text-emerald-700 text-xs block mt-0.5">{hardwareState.power}</strong>
-              </div>
-              <div className="rounded-lg bg-white p-2 border border-line">
-                <span className="text-[10px] text-ink-muted uppercase block font-medium">Integrity Limit</span>
-                <strong className={clsx("text-xs block mt-0.5 font-bold", violationReports.length >= 4 ? "text-rose-700" : "text-amber-700")}>
-                  {violationReports.length} of 5 Violations
-                </strong>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-line bg-white p-3 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-                <Shield size={14} className="text-brand" /> Live Proctoring Feed
-              </div>
-              {violationReports.length === 0 ? (
-                <p className="text-[11px] text-emerald-700">No integrity violations recorded. Session clean.</p>
-              ) : (
-                <ul className="space-y-1.5 max-h-48 overflow-y-auto">
-                  {violationReports.map((rep) => (
-                    <li key={rep.id} className="rounded-lg bg-rose-50 border border-rose-200 p-2 text-[11px]">
-                      <span className="font-bold text-rose-800">#{rep.incidentNumber} {rep.eventType}</span>
-                      <p className="text-rose-700">{rep.description}</p>
-                    </li>
-                  ))}
-                </ul>
+            <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950 border border-line">
+              <video ref={camPreviewRef} autoPlay muted playsInline className="h-full w-full object-cover" />
+              {!proctor.camera && (
+                <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-300">
+                  Camera feed initializing...
+                </div>
               )}
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-ink-muted">
+              <span>Camera: {proctor.camera ? "Active" : "Pending"}</span>
+              <span>Screen Share: {proctor.checks.screen === "ok" ? "Active" : "Checking"}</span>
             </div>
           </section>
         </aside>
       </div>
+      <GazeCalibrationModal
+        open={proctoringLab.calibrating}
+        stream={proctor.camera}
+        target={proctoringLab.calibrationTarget}
+        step={proctoringLab.calibrationStep}
+        total={proctoringLab.calibrationTotal}
+        error={proctoringLab.calibrationError}
+        onCaptureDot={() => proctor.camera && void proctoringLab.submitCalibrationDot(proctor.camera)}
+        onCancel={proctoringLab.cancelCalibration}
+      />
     </div>
   );
 }

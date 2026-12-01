@@ -13,6 +13,7 @@ void i18n.use(initReactI18next).init({
   lng,
   fallbackLng: "en",
   interpolation: { escapeValue: false },
+  missingInterpolationHandler: () => "",
   returnNull: false,
 });
 

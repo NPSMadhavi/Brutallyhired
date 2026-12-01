@@ -40,6 +40,11 @@
     "heading": "You’ve been shortlisted! Book your Round 1 slot",
     "body": "Great news! You cleared the screening evaluation for {{jobTitle}} and have been shortlisted for Round 1. Please select your preferred Round 1 time slot in the portal. Your personalized technical questions will be generated and emailed 1 hour before your scheduled slot."
   },
+  "shortlisted": {
+    "subject": "Shortlisted for {{jobTitle}} — {{tenant}}",
+    "heading": "Congratulations! You have been shortlisted",
+    "body": "We are pleased to inform you that you have been shortlisted for the {{jobTitle}} position at {{tenant}}. Your Round 1 Technical Assessment is now ready in your candidate portal."
+  },
   "assessment_submitted": {
     "subject": "Assessment received — {{jobTitle}}",
     "heading": "Assessment received",

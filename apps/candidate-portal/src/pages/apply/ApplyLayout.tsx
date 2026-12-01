@@ -24,7 +24,7 @@ export const useApply = () => useOutletContext<ApplyCtx>();
 export function stepDone(draft: ApplicationDraftDto, s: StepKey) {
   if (s === "details") return profileSchema.safeParse(draft.profile ?? {}).success;
   if (s === "resume") return Boolean(draft.resume);
-  if (s === "questions") return draft.job.questions.filter((q) => q.required).every((q) => draft.answers[q.id] !== undefined && draft.answers[q.id] !== "");
+  if (s === "questions") return (draft.job?.questions ?? []).filter((q) => q.required).every((q) => (draft.answers ?? {})[q.id] !== undefined && (draft.answers ?? {})[q.id] !== "");
   return false;
 }
 
@@ -55,6 +55,26 @@ export function ApplyLayout() {
   }
 
   if (!d) return <PageLoader />;
+
+  const safeJob = d.job ?? {
+    id: "",
+    ref: "",
+    title: "Role",
+    department: "",
+    location: "",
+    employmentType: "Full-time",
+    summary: "",
+    questions: [],
+  };
+  d = {
+    ...d,
+    job: {
+      ...safeJob,
+      questions: Array.isArray(safeJob.questions) ? safeJob.questions : [],
+      summary: safeJob.summary || "",
+    },
+    answers: d.answers ?? {},
+  };
 
   const steps: StepKey[] = ["details", "resume", ...(d.job.questions.length ? (["questions"] as const) : []), "review"];
   const current = steps.indexOf(step as StepKey);
@@ -121,14 +141,16 @@ export function ApplyLayout() {
               <p className="text-[13px] text-ink-muted">{[tenant.name, d.job.location, d.job.employmentType].join(" · ")}</p>
               <details className="text-sm">
                 <summary className="cursor-pointer font-semibold text-brand">{t("apply.viewJob")}</summary>
-                {d.job.summary.includes("<") ? (
-                  <div
-                    className="mt-3 prose prose-sm max-w-none text-ink-2 leading-relaxed [&_h2]:text-sm [&_h2]:font-bold [&_h2]:text-ink [&_h2]:mt-3 [&_h2]:mb-1 [&_ul]:list-disc [&_ul]:pl-4 [&_p]:mb-2"
-                    dangerouslySetInnerHTML={{ __html: d.job.summary }}
-                  />
-                ) : (
-                  <p className="mt-3 whitespace-pre-line leading-relaxed text-ink-2">{d.job.summary}</p>
-                )}
+                <div className="mt-3 max-h-72 overflow-y-auto pr-1.5">
+                  {d.job.summary.includes("<") ? (
+                    <div
+                      className="prose prose-sm max-w-none text-ink-2 leading-relaxed [&_h2]:text-sm [&_h2]:font-bold [&_h2]:text-ink [&_h2]:mt-3 [&_h2]:mb-1 [&_ul]:list-disc [&_ul]:pl-4 [&_p]:mb-2"
+                      dangerouslySetInnerHTML={{ __html: d.job.summary }}
+                    />
+                  ) : (
+                    <p className="whitespace-pre-line leading-relaxed text-ink-2">{d.job.summary}</p>
+                  )}
+                </div>
               </details>
             </div>
             <div className="card flex items-start gap-3">

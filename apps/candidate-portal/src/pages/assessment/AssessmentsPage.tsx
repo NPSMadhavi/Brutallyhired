@@ -33,6 +33,24 @@ export function AssessmentsPage() {
     ];
   }
 
+  const isTerminated = (() => {
+    try {
+      if (localStorage.getItem(`bh_assessment_disqualified_${appId}`) === "1") return true;
+      const saved = localStorage.getItem(`bh_proctoring_reports_${appId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length >= 5) return true;
+      }
+      const rawApps = localStorage.getItem("bh_admin_applications");
+      if (rawApps) {
+        const apps = JSON.parse(rawApps);
+        const match = Array.isArray(apps) ? apps.find((a: any) => a.id === appId) : null;
+        if (match?.assessmentTerminated || match?.stage === "REJECTED") return true;
+      }
+    } catch {}
+    return false;
+  })();
+
   if (q.isPending && items.length === 0) return <PageLoader />;
   return (
     <>
@@ -56,8 +74,8 @@ export function AssessmentsPage() {
                     {t("assessment.minutes", { count: a.durationMinutes })} · {t("assessment.closes", { date: f.dateTime(a.dueAt) })}
                   </span>
                 </div>
-                <Pill tone={a.status === "SUBMITTED" ? "teal" : a.status === "INVITED" || a.status === "IN_PROGRESS" ? "amber" : "gray"}>
-                  {a.status === "INVITED" ? "Ready to Start" : t(`assessment.status.${a.status}`)}
+                <Pill tone={isTerminated ? "red" : a.status === "SUBMITTED" ? "teal" : a.status === "INVITED" || a.status === "IN_PROGRESS" ? "amber" : "gray"}>
+                  {isTerminated ? "Terminated" : a.status === "INVITED" ? "Ready to Start" : t(`assessment.status.${a.status}`)}
                 </Pill>
                 <Arrow className="text-ink-muted" />
               </Link>

@@ -104,16 +104,20 @@ export interface Round2AiReport {
 }
 
 const ROUND2_GENERATOR_SYSTEM_PROMPT = `You are a Principal Engineering Architect for Brutallyhired.
-Your task is to design a personalized, realistic, small-scale Technical Project Assessment (Round 2) for a candidate based on:
+Your task is to design a personalized, realistic, reasonable-scope Technical Project Assessment (Round 2) for a candidate based strictly on:
 1. Complete Job Description & Responsibilities
-2. Required & Preferred Technical Skills
-3. Candidate's Resume, Experience Level, and Actual Skills
+2. Candidate's Actual Resume (skills, projects, experience level)
+3. Admin-Selected Difficulty Level (EASY, MEDIUM, or HARD)
+
+Difficulty Calibration Rules:
+- EASY: Build a single focused, clean feature/module/API endpoint or UI component using the candidate's primary resume stack (completable in ~45-60 mins in a local IDE).
+- MEDIUM: Build 2-3 integrated components/endpoints with input validation, error handling, and unit tests aligned with both the JD and resume (completable in ~60-90 mins in a local IDE).
+- HARD: Build an end-to-end mini-service/workflow with edge-case handling, concurrency/state safety, performance awareness, and test cases (realistic for ~90 mins, never an enterprise-sized multi-day system).
 
 Rules:
-- Tailor the project directly to the job stack and candidate experience (e.g. React.js app for React dev, REST API for Node.js dev, full-stack module for Full Stack dev, Python data/API service for Python dev, AI/ML pipeline for AI/ML engineer).
-- Keep scope realistic for a 60-90 minute timed assessment: challenging enough to verify real engineering skill, not overly massive.
+- Tailor the project directly to the overlap between the JD and the candidate's Resume skills.
+- Keep scope practical and reasonable for a candidate working in their own external IDE (VS Code, PyCharm, IntelliJ, etc.).
 - evaluationCriteria maxMarks MUST sum to exactly 100.
-- Provide 2-3 starterFiles with helpful scaffolding so the candidate can start coding immediately.
 - Output ONLY valid JSON matching the exact schema requested. No markdown fences or extra commentary.`;
 
 export async function generateRound2TechnicalProject(input: {
@@ -142,60 +146,32 @@ export async function generateRound2TechnicalProject(input: {
 Job Title: ${role}
 Difficulty: ${diff}
 Time Limit: ${durationMinutes} minutes
-Job Description / Responsibilities: ${(input.jobDescription || input.responsibilities || `Build production-ready software as a ${role}`).slice(0, 2500)}
-Required Technical Skills: ${reqSkills.join(", ") || role}
-Preferred Skills: ${prefSkills.join(", ") || "Testing, Clean Architecture, Error Handling"}
+Job Summary: ${(input.jobDescription || input.responsibilities || `Build production-ready software as a ${role}`).slice(0, 900)}
+Required Skills: ${reqSkills.slice(0, 8).join(", ") || role}
+Candidate Skills: ${candSkills.slice(0, 10).join(", ") || "Not specified"} (${candExp})
+Resume Excerpt: ${(input.resumeText || "").slice(0, 800)}
 
-Candidate Profile:
-- Name: ${input.candidateName || "Candidate"}
-- Recent Role: ${candRole}
-- Experience Level: ${candExp}
-- Extracted Resume Skills: ${candSkills.join(", ") || "Not specified"}
-- Resume Excerpt: ${(input.resumeText || "").slice(0, 2000)}
-
-Return ONLY valid JSON matching this exact structure:
+Return ONLY concise valid JSON matching this structure:
 {
   "title": "Concise Project Title",
-  "description": "2-3 sentence overview of the project",
-  "problemStatement": "Realistic engineering problem statement tailored to the role",
-  "objectives": ["Objective 1", "Objective 2", "Objective 3"],
+  "description": "2 sentence overview",
+  "problemStatement": "Clear engineering problem statement tailored to the role and candidate skills",
   "functionalRequirements": ["FR1: ...", "FR2: ...", "FR3: ...", "FR4: ..."],
-  "technicalRequirements": ["TR1: ...", "TR2: ...", "TR3: ..."],
   "requiredTechnologies": ["Tech 1", "Tech 2", "Tech 3"],
-  "expectedDeliverables": ["Source code implementation", "Architecture & trade-offs notes", "Validation/test cases"],
-  "implementationInstructions": ["Step 1...", "Step 2...", "Step 3..."],
-  "evaluationCriteria": [
-    { "id": "c1", "name": "Functional Correctness & Completeness", "description": "All functional requirements implemented accurately", "maxMarks": 30 },
-    { "id": "c2", "name": "Code Quality, Architecture & Organization", "description": "Modular structure, readability, typing, clean patterns", "maxMarks": 25 },
-    { "id": "c3", "name": "Error Handling, Validation & Security", "description": "Input validation, edge cases, safe defaults", "maxMarks": 25 },
-    { "id": "c4", "name": "Testing, Performance & Documentation", "description": "Test cases, complexity awareness, clear rationale", "maxMarks": 20 }
-  ],
   "testCases": [
-    { "id": "tc1", "title": "Happy Path Validation", "input": "Valid payload/input", "expectedBehavior": "Returns expected structured output" },
-    { "id": "tc2", "title": "Invalid Input / Edge Case", "input": "Malformed or boundary input", "expectedBehavior": "Rejects cleanly with clear error message" },
-    { "id": "tc3", "title": "Concurrency / State Integrity", "input": "Repeated or concurrent requests", "expectedBehavior": "Maintains consistent state without corruption" }
-  ],
-  "starterFiles": [
-    { "filename": "src/index.ts", "language": "typescript", "content": "// Starter entry point\\nexport function solve(input: unknown) {\\n  // TODO: implement\\n}\\n" },
-    { "filename": "src/solution.test.ts", "language": "typescript", "content": "// Add validation / test cases here\\n" }
-  ],
-  "scoringRubric": {
-    "90-100": "Production-grade implementation with full test coverage and edge-case handling",
-    "70-89": "Solid working solution covering core requirements with minor gaps",
-    "50-69": "Partial implementation missing key validation or architectural clarity",
-    "0-49": "Incomplete or non-functional submission"
-  }
+    { "id": "tc1", "title": "Happy Path", "input": "Valid payload", "expectedBehavior": "Expected output" },
+    { "id": "tc2", "title": "Validation / Edge Case", "input": "Invalid payload", "expectedBehavior": "Structured error" }
+  ]
 }`;
 
   if (aiEnabled && env.AI_BASE_URL) {
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        const parsed = await callAiJson<any>({
-          message: prompt,
-          systemPrompt: ROUND2_GENERATOR_SYSTEM_PROMPT,
-          temperature: attempt === 1 ? 0.25 : 0.1,
-          timeoutMs: 90_000,
-        });
+    try {
+      const parsed = await callAiJson<any>({
+        message: prompt,
+        systemPrompt: ROUND2_GENERATOR_SYSTEM_PROMPT,
+        temperature: 0.2,
+        timeoutMs: 25_000,
+      });
 
         if (parsed && parsed.title && Array.isArray(parsed.functionalRequirements) && parsed.functionalRequirements.length > 0) {
           const criteria: Round2Criterion[] = Array.isArray(parsed.evaluationCriteria) && parsed.evaluationCriteria.length > 0
@@ -265,10 +241,9 @@ Return ONLY valid JSON matching this exact structure:
           };
         }
       } catch (err) {
-        logger.warn({ err, attempt }, "Round 2 LLM project generation attempt failed");
+        logger.warn({ err }, "Round 2 LLM project generation failed, using fast fallback");
       }
     }
-  }
 
   // Deterministic role-aware fallback if LLM is temporarily unreachable
   const stack = reqSkills.length > 0 ? reqSkills.slice(0, 5) : [role, "TypeScript", "REST API", "Testing"];

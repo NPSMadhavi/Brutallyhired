@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Arrow,
+  Briefcase,
   Check,
   ChevronLeft,
+  Clock,
   Eye,
   Globe,
+  Pin,
   Sparkle,
   X,
 } from "@/components/ui/icons";
@@ -420,35 +423,29 @@ export function JobDescriptionEditor({
             {/* Badges Bar */}
             <div className="flex flex-wrap items-center gap-2.5 text-xs text-ink-2">
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1 font-medium">
-                🏢 {department || "Technology"}
+                <Briefcase size={13} className="text-slate-500" />
+                <span>{department || "Technology"}</span>
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1 font-medium">
-                📍 {location || "Flexible / Remote"}
+                <Pin size={13} className="text-slate-500" />
+                <span>{location || "Flexible / Remote"}</span>
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1 font-medium">
-                💼 {workplaceType === "REMOTE" ? "Fully Remote" : workplaceType === "HYBRID" ? "Hybrid" : "On-site"}
+                <Globe size={13} className="text-slate-500" />
+                <span>{workplaceType === "REMOTE" ? "Fully Remote" : workplaceType === "HYBRID" ? "Hybrid" : "On-site"}</span>
               </span>
               {experience && (
                 <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1 font-medium">
-                  ⏳ {experience}
+                  <Clock size={13} className="text-slate-500" />
+                  <span>{experience}</span>
                 </span>
               )}
               {keywords && (
                 <span className="inline-flex items-center gap-1.5 rounded-lg bg-teal-50/70 border border-teal-200 px-2.5 py-1 font-medium text-teal-800">
-                  🏷️ {keywords}
+                  <Sparkle size={13} className="text-teal-700 shrink-0" />
+                  <span>{keywords}</span>
                 </span>
               )}
-            </div>
-
-            {/* Target Publishing Platforms */}
-            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-line-soft text-xs">
-              <span className="text-[11px] font-semibold text-ink-muted">Publishing to:</span>
-              {channels.map((ch) => (
-                <span key={ch} className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                  <Globe size={11} />
-                  <span>{ch}</span>
-                </span>
-              ))}
             </div>
           </div>
 
@@ -457,8 +454,9 @@ export function JobDescriptionEditor({
             {mode === "EDIT" && (
               <div className="mb-6 flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600">
                 <span className="flex items-center gap-1.5">
-                  <span className="font-bold text-slate-800">💡 Inline WYSIWYG Mode:</span>
-                  <span>Click directly into any section below to edit text, rewrite bullets, or format headers.</span>
+                  <Sparkle size={13} className="text-teal-700 shrink-0" />
+                  <span className="font-bold text-slate-800">Inline Editor:</span>
+                  <span>Click any section below to edit text or formatting.</span>
                 </span>
                 <span className="text-[11px] text-teal-700 font-semibold hidden md:inline">
                   Autosaving enabled
@@ -511,8 +509,8 @@ export function JobDescriptionEditor({
       <Modal
         open={publishConfirmOpen}
         onClose={() => setPublishConfirmOpen(false)}
-        title="Confirm Job Opening Publication"
-        subtitle="Review the final requisition parameters and selected target platforms before publishing."
+        title="Confirm Role Publication"
+        subtitle="Review the role details before publishing to the careers portal."
       >
         <div className="space-y-4 text-sm">
           <div className="rounded-xl border border-line bg-slate-50 p-4 space-y-2.5">
@@ -541,40 +539,9 @@ export function JobDescriptionEditor({
             </div>
           </div>
 
-          <div className="space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wider text-ink-muted block">
-              Confirm Publishing Platforms
-            </label>
-            <div className="flex flex-wrap gap-2 text-xs">
-              {["Brutallyhired Portal", "LinkedIn", "Indeed", "Glassdoor"].map((channel) => {
-                const checked = channels.includes(channel);
-                return (
-                  <button
-                    key={channel}
-                    type="button"
-                    onClick={() => {
-                      if (checked) {
-                        setChannels(channels.filter((c) => c !== channel));
-                      } else {
-                        setChannels([...channels, channel]);
-                      }
-                    }}
-                    className={`rounded-lg px-3 py-1.5 font-semibold transition-all flex items-center gap-1.5 ${
-                      checked
-                        ? "bg-teal-700 text-white shadow-xs"
-                        : "border border-line bg-white text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    <span>{checked ? "✓" : "+"}</span>
-                    <span>{channel}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-[11px] text-ink-muted">
-              Once published, candidates will be able to apply immediately via the public careers link.
-            </p>
-          </div>
+          <p className="text-[11px] text-ink-muted">
+            Once published, candidates will be able to apply immediately via the public careers link.
+          </p>
 
           <div className="flex justify-end gap-2 border-t border-line pt-4">
             <button

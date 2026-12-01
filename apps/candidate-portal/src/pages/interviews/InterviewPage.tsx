@@ -16,7 +16,7 @@ import { Avatar } from "@/components/ui/misc";
 import { sendEmailNotification } from "@/lib/emailService";
 import { useFormat } from "@/lib/format";
 
-const JOIN_EARLY_MINUTES = 10;
+const JOIN_EARLY_MINUTES = 5;
 
 interface AssignmentEvaluation {
   score: number;
@@ -33,6 +33,11 @@ export function InterviewPage() {
   const f = useFormat();
   const navigate = useNavigate();
   const { appId: rawAppId = "", roundId = "round-1" } = useParams();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
   const appId =
     rawAppId ||
     (() => {
@@ -784,11 +789,11 @@ export function InterviewPage() {
                   {isRound1 ? "Practical Engineering Task Specification" : "Executive Incident Scenario Task"}
                 </h2>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  Write and submit your solution directly in this workspace. It will be evaluated immediately by the Qwen 3.5:9b AI engine.
+                  Write and submit your solution directly in this workspace.
                 </p>
               </div>
               <span className="rounded-full bg-teal-50 border border-teal-200 px-3 py-1 text-xs font-bold text-teal-800">
-                Ollama Qwen 3.5:9b Active
+                Online Workspace
               </span>
             </div>
 
@@ -862,7 +867,7 @@ export function InterviewPage() {
             {/* Submit for AI Evaluation CTA */}
             <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line-soft pt-4">
               <p className="text-xs text-ink-muted">
-                Evaluates against enterprise scoring rubric using Tailscale Ollama <code className="text-xs font-bold">qwen3.5:9b</code>.
+                Submit your solution for hiring team review.
               </p>
               <Button
                 size="lg"
@@ -941,213 +946,296 @@ export function InterviewPage() {
 
         {/* Tab 2: Slot Selection */}
         {activeTab === "SLOTS" && (
-          <section className="card flex min-w-0 flex-[999_1_560px] flex-col gap-6 md:p-8">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-bold text-ink">
-                  Select Interview Time Slot
-                </h2>
-                <p className="text-xs text-ink-muted mt-0.5">
-                  Pick a convenient slot with the panel. A calendar invitation and direct LiveKit room link will be dispatched to your email.
-                </p>
-              </div>
-              {bookedSlotInfo && (
-                <Pill tone="teal" dot>
-                  Slot Confirmed
-                </Pill>
-              )}
-            </div>
-
-            {/* Day Selector Buttons */}
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-bold text-ink uppercase tracking-wider">Choose Day</span>
-              <div className="flex gap-2.5 overflow-x-auto pb-1">
-                {availableDays.map((d, idx) => (
-                  <button
-                    key={d.key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedDayIndex(idx);
-                      setSelectedTimeSlot(null);
-                    }}
-                    className={clsx(
-                      "flex min-h-[84px] w-[80px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-2xl border transition-all",
-                      selectedDayIndex === idx
-                        ? "border-brand bg-brand text-white shadow-xs"
-                        : "border-line-2 bg-white hover:border-line hover:bg-canvas"
-                    )}
-                  >
-                    <span
-                      className={clsx(
-                        "text-[11px] font-semibold uppercase tracking-wider",
-                        selectedDayIndex === idx ? "text-white/80" : "text-ink-muted"
-                      )}
-                    >
-                      {d.weekday}
-                    </span>
-                    <strong className="font-display text-xl leading-tight">{d.dayNum}</strong>
-                    <span
-                      className={clsx(
-                        "text-[10px] font-medium",
-                        selectedDayIndex === idx
-                          ? "text-white/80"
-                          : d.activeSlotsCount > 0
-                          ? "text-teal-700"
-                          : "text-ink-muted/70"
-                      )}
-                    >
-                      {d.activeSlotsCount > 0 ? `${d.activeSlotsCount} Slots` : "Past / Full"}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Time Slot Grid */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-ink uppercase tracking-wider">Choose Time</span>
-                <span className="text-xs text-ink-muted">
-                  {f.longDate(curDay.date)} ({f.tzName()})
+          <section className="rounded-2xl border border-line bg-white p-6 sm:p-7 space-y-5 shadow-xs">
+            {/* Top Header matching clean Interview Card */}
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted block">
+                  ROUND {isRound1 ? 1 : isRound2 ? 2 : 3} OF 3
                 </span>
+                <h2 className="text-xl font-bold text-ink leading-tight">
+                  {isRound2 ? "Technical deep-dive" : isRound1 ? "Technical & Architecture" : "Final Leadership & HR"}
+                </h2>
+                <p className="text-xs text-ink-muted">60 minutes · video call</p>
               </div>
-              {curDay.activeSlotsCount === 0 ? (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                  All scheduled interview slots for today have ended or have closed for booking. Please select tomorrow or an upcoming date above to view available time slots.
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-                  {curDay.timeSlots.map((s) => (
-                    <button
-                      key={s.label}
-                      type="button"
-                      disabled={s.disabled}
-                      onClick={() => !s.disabled && setSelectedTimeSlot(s.label)}
-                      className={clsx(
-                        "min-h-[46px] rounded-xl border text-xs font-semibold transition-all flex flex-col items-center justify-center py-1",
-                        s.disabled
-                          ? "border-line-soft bg-canvas text-ink-muted/40 cursor-not-allowed line-through"
-                          : selectedTimeSlot === s.label
-                          ? "border-teal-600 bg-teal-50 text-teal-800 ring-2 ring-teal-600"
-                          : "border-line-2 bg-white text-ink hover:border-line hover:bg-canvas"
-                      )}
-                    >
-                      <span>{s.label}</span>
-                      {s.disabled && (
-                        <span className="text-[9px] no-underline font-normal text-ink-muted/60">Passed</span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Booking Confirmation Card */}
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-canvas p-4 border border-line">
-              <div className="flex flex-col gap-0.5">
-                <span className="label-caps text-[11px]">Selected Session</span>
-                <p className="text-sm font-semibold text-ink">
-                  {selectedTimeSlot
-                    ? `${f.longDate(curDay.date)} at ${selectedTimeSlot} (${f.tzName()})`
-                    : bookedSlotInfo
-                    ? `${f.longDate(bookedSlotInfo.start)} · ${f.timeRange(bookedSlotInfo.start, bookedSlotInfo.end)}`
-                    : "Please pick a time slot above"}
-                </p>
-              </div>
-
-              <Button
-                size="lg"
-                disabled={!selectedTimeSlot}
-                loading={isBookingLocal}
-                onClick={() => void handleConfirmSlot()}
-                className="bg-brand text-white font-bold"
+              <span
+                className={clsx(
+                  "rounded-full px-3 py-1 text-xs font-bold",
+                  bookedSlotInfo
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-amber-100 text-amber-800"
+                )}
               >
-                Confirm Slot Booking →
-              </Button>
+                {bookedSlotInfo ? "Slot Confirmed" : "Choose a time"}
+              </span>
             </div>
+
+            <p className="text-xs text-ink-2 leading-relaxed">{defaultDescription}</p>
+
+            {/* Panelist */}
+            {defaultPanelists[0] && (
+              <div className="flex items-center gap-3 pt-1">
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-ink">
+                  {defaultPanelists[0].name
+                    .split(/\s+/)
+                    .map((p) => p[0])
+                    .join("")
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </span>
+                <div className="leading-tight">
+                  <strong className="block text-xs font-bold text-ink">{defaultPanelists[0].name}</strong>
+                  <span className="text-[11px] text-ink-muted">{defaultPanelists[0].title}</span>
+                </div>
+              </div>
+            )}
+
+            {/* Horizontal Slot Cards Grid */}
+            <div className="space-y-3 pt-1">
+              <div className="text-xs text-ink-muted">
+                <strong className="text-ink font-semibold">Pick a time</strong> · {f.tzName()}
+              </div>
+
+              {(() => {
+                const flatSlots = availableDays.flatMap((d, dayIdx) =>
+                  d.timeSlots
+                    .filter((s) => !s.disabled)
+                    .map((s) => ({
+                      dayIdx,
+                      day: d,
+                      slot: s,
+                      monthShort: new Date(d.date).toLocaleDateString("en-US", { month: "short" }),
+                    }))
+                );
+
+                if (flatSlots.length === 0) {
+                  return (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                      No open slots available right now. Please check back soon or contact HR.
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {flatSlots.slice(0, 9).map(({ dayIdx, day, slot, monthShort }) => {
+                      const isSelected = selectedDayIndex === dayIdx && selectedTimeSlot === slot.label;
+                      return (
+                        <button
+                          key={`${day.key}-${slot.label}`}
+                          type="button"
+                          onClick={() => {
+                            setSelectedDayIndex(dayIdx);
+                            setSelectedTimeSlot(slot.label);
+                          }}
+                          className={clsx(
+                            "rounded-xl border p-3.5 text-left transition-all cursor-pointer space-y-1",
+                            isSelected
+                              ? "border-[#0F5C46] bg-[#0F5C46]/5 ring-2 ring-[#0F5C46]"
+                              : "border-line bg-white hover:border-ink-muted/50 hover:bg-canvas/40"
+                          )}
+                        >
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                            {day.weekday}
+                          </span>
+                          <strong className="text-sm font-bold text-ink block">
+                            {day.dayNum} {monthShort}
+                          </strong>
+                          <span className="text-xs text-ink-2 block">{slot.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+
+            {selectedTimeSlot && (
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
+                <span className="text-xs text-ink">
+                  Selected: <strong>{f.longDate(curDay.date)}</strong> at <strong>{selectedTimeSlot}</strong>
+                </span>
+                <Button
+                  size="md"
+                  loading={isBookingLocal}
+                  onClick={() => void handleConfirmSlot()}
+                  className="bg-[#0F5C46] text-white font-bold text-xs"
+                >
+                  Confirm Slot →
+                </Button>
+              </div>
+            )}
 
             {bookedSlotInfo && (
-              <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 flex flex-col gap-3">
-                <div className="flex items-center gap-2 text-teal-900 font-bold text-xs">
-                  <Check size={16} /> Slot Confirmed & Synced
+              <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-teal-900 font-bold text-xs">
+                    <Check size={15} /> Slot Confirmed &amp; Emailed
+                  </div>
+                  <p className="text-xs text-teal-950">
+                    {f.longDate(bookedSlotInfo.start)} · {f.timeRange(bookedSlotInfo.start, bookedSlotInfo.end)}
+                  </p>
                 </div>
-                <p className="text-xs text-teal-950 leading-relaxed">
-                  Confirmation email dispatched with calendar invite (.ics). You can enter the LiveKit room 10 minutes prior to scheduled start.
-                </p>
-                <div className="flex gap-2">
-                  <Button variant="ghost" className="text-xs" onClick={() => setActiveTab("ROOM")}>
-                    Go to Video Room Lobby →
-                  </Button>
-                </div>
+                <Button variant="ghost" className="text-xs font-semibold" onClick={() => setActiveTab("ROOM")}>
+                  Go to Video Room →
+                </Button>
               </div>
             )}
           </section>
         )}
 
-        {/* Tab 3: Live Video Interview Room */}
-        {activeTab === "ROOM" && (
-          <section className="card flex min-w-0 flex-[999_1_560px] flex-col gap-6 md:p-8">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-bold text-ink">LiveKit RTC Video Session Lobby</h2>
-                <p className="text-xs text-ink-muted mt-0.5">
-                  Connect face-to-face with your panel using browser WebRTC.
-                </p>
+        {/* Tab 3: Live Video Interview Room (Image 2 Booked Countdown + 5-min Join Gate) */}
+        {activeTab === "ROOM" && (() => {
+          const startIso = bookedSlotInfo?.start || scheduledStart;
+          const endIso = bookedSlotInfo?.end || scheduledEnd;
+          const startMs = new Date(startIso).getTime();
+          const diffMs = Math.max(0, startMs - nowMs);
+          const canJoinNow = diffMs <= JOIN_EARLY_MINUTES * 60 * 1000;
+          const totalSec = Math.floor(diffMs / 1000);
+          const hrs = String(Math.floor(totalSec / 3600)).padStart(2, "0");
+          const mins = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0");
+          const secs = String(totalSec % 60).padStart(2, "0");
+          const startTimeLabel = new Date(startIso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+          const handleDownloadIcs = () => {
+            const fmtIcs = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+            const ics = [
+              "BEGIN:VCALENDAR",
+              "VERSION:2.0",
+              "BEGIN:VEVENT",
+              `DTSTART:${fmtIcs(startIso)}`,
+              `DTEND:${fmtIcs(endIso)}`,
+              `SUMMARY:${isRound2 ? "Round 2: Live Task" : isRound3 ? "Round 3: Interview" : "Round 1: Interview"} — ${candidateInfo.jobTitle}`,
+              "DESCRIPTION:Join via Talentra AI Candidate Portal",
+              "END:VEVENT",
+              "END:VCALENDAR",
+            ].join("\r\n");
+            const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `Talentra_Interview_${roundId}.ics`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+          };
+
+          return (
+            <div className="space-y-4 w-full">
+              <section className="rounded-2xl border border-line bg-white overflow-hidden grid grid-cols-1 md:grid-cols-12 shadow-xs">
+                {/* Left Green Date Panel */}
+                <div className="md:col-span-3 bg-[#0F5C46] text-white p-6 flex flex-col items-center justify-center text-center gap-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-200">
+                    {f.weekday(startIso)}
+                  </span>
+                  <strong className="font-display text-4xl font-extrabold leading-none">
+                    {f.dayNum(startIso)}
+                  </strong>
+                  <span className="text-xs font-medium text-emerald-100">{f.month(startIso)}</span>
+                  <span className="mt-2 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-white">
+                    {startTimeLabel}
+                  </span>
+                </div>
+
+                {/* Right Details + Countdown + Join Now */}
+                <div className="md:col-span-9 p-6 space-y-4">
+                  <div className="space-y-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                      <Check size={11} /> You&apos;re booked
+                    </span>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                      ROUND {isRound1 ? 1 : isRound2 ? 2 : 3}
+                    </div>
+                    <h2 className="text-xl font-bold text-ink">
+                      {isRound2 ? "Live Task" : isRound3 ? "Final Interview" : "Technical Assessment"}
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock size={12} /> {f.timeRange(startIso, endIso)} · {f.tzName()}
+                      </span>
+                      {defaultPanelists[0] && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-[9px] font-bold text-ink">
+                            {defaultPanelists[0].name.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase()}
+                          </span>
+                          with <strong className="text-ink">{defaultPanelists[0].name}</strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Live Countdown */}
+                  <div className="flex items-center gap-2.5">
+                    {[
+                      { val: hrs, label: "hrs" },
+                      { val: mins, label: "min" },
+                      { val: secs, label: "sec" },
+                    ].map((box) => (
+                      <div key={box.label} className="rounded-xl border border-line bg-canvas/60 px-3.5 py-2 text-center min-w-[56px]">
+                        <strong className="block font-display text-lg font-extrabold text-ink leading-none">
+                          {box.val}
+                        </strong>
+                        <span className="text-[10px] text-ink-muted">{box.label}</span>
+                      </div>
+                    ))}
+                    <span className="text-xs text-ink-muted pl-1">
+                      {canJoinNow ? "ready to join" : "to go"}
+                    </span>
+                  </div>
+
+                  {/* Join Now (clickable within 5 mins) + Add to Calendar */}
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    {canJoinNow ? (
+                      <ButtonLink
+                        to={`/${tenant.slug}/applications/${appId}/interviews/${roundId}/join`}
+                        size="md"
+                        icon={<Video size={15} />}
+                        className="bg-[#0F5C46] hover:opacity-95 text-white font-bold text-xs"
+                      >
+                        Join now
+                      </ButtonLink>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        title="Join button unlocks 5 minutes before scheduled start"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-slate-200 text-slate-500 px-4 py-2.5 text-xs font-bold cursor-not-allowed"
+                      >
+                        <Video size={15} />
+                        <span>Join now (Opens 5 min before)</span>
+                      </button>
+                    )}
+
+                    <Button
+                      variant="ghost"
+                      onClick={handleDownloadIcs}
+                      className="border border-line text-xs font-semibold"
+                    >
+                      Add to calendar
+                    </Button>
+                  </div>
+                </div>
+              </section>
+
+              {/* 3 Info Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-2xl border border-line bg-white p-4 space-y-1">
+                  <strong className="text-xs font-bold text-ink block">Join 5 minutes early</strong>
+                  <p className="text-[11px] text-ink-muted">Check your camera, screen share, and mic in the lobby.</p>
+                </div>
+                <div className="rounded-2xl border border-line bg-white p-4 space-y-1">
+                  <strong className="text-xs font-bold text-ink block">Solve a task together</strong>
+                  <p className="text-[11px] text-ink-muted">Work in your own setup and think out loud, then submit.</p>
+                </div>
+                <div className="rounded-2xl border border-line bg-white p-4 space-y-1">
+                  <strong className="text-xs font-bold text-ink block">Ask anything</strong>
+                  <p className="text-[11px] text-ink-muted">Bring questions about the team and the role.</p>
+                </div>
               </div>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                LiveKit RTC Active
-              </span>
             </div>
-
-            {/* Scheduled Time Banner */}
-            <div className="flex items-center gap-4 p-4 rounded-2xl bg-canvas border border-line">
-              <span className="flex w-16 shrink-0 flex-col items-center rounded-2xl bg-info-soft py-2 text-xs font-semibold uppercase tracking-wider text-info-ink border border-info-line">
-                {f.weekday(scheduledStart)}
-                <strong className="font-display text-2xl leading-tight tracking-normal text-ink">
-                  {f.dayNum(scheduledStart)}
-                </strong>
-                {f.month(scheduledStart)}
-              </span>
-              <div className="flex flex-col gap-0.5">
-                <Pill tone="blue" dot className="self-start text-[11px]">
-                  Scheduled Session
-                </Pill>
-                <p className="text-sm font-bold text-ink">{f.longDate(scheduledStart)}</p>
-                <p className="text-xs text-ink-muted">
-                  {f.timeRange(scheduledStart, scheduledEnd)} · {f.tzName()}
-                </p>
-              </div>
-            </div>
-
-            {/* Action Buttons to Join or Conclude */}
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <ButtonLink
-                to={`/${tenant.slug}/applications/${appId}/interviews/${roundId}/join`}
-                size="lg"
-                icon={<Video size={18} />}
-                className="bg-brand text-white font-bold shadow-xs hover:bg-brand-hover"
-              >
-                Enter LiveKit Video Call Room →
-              </ButtonLink>
-
-              <Button
-                variant="ghost"
-                onClick={() => void handleConcludeRound()}
-                className="border border-line-2 font-semibold text-xs"
-              >
-                {isRound3 ? "Pass Round & Generate Formal Offer →" : "Pass Round & Unlock Next Round →"}
-              </Button>
-            </div>
-
-            <div className="rounded-xl border border-line bg-canvas p-4 text-xs text-ink-2 space-y-1.5">
-              <p className="font-bold text-ink">Pre-Call Checklist:</p>
-              <p>✓ Camera & Microphone permissions allowed in browser.</p>
-              <p>✓ Screen sharing ready for architecture diagrams / code walkthrough.</p>
-              <p>✓ Stable broadband connection (24ms latency verified).</p>
-            </div>
-          </section>
-        )}
+          );
+        })()}
       </div>
     </>
   );

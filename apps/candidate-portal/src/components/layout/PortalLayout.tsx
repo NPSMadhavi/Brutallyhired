@@ -6,6 +6,7 @@ import { useLogout, useMe, useNotifications, useOverview, useProfile } from "@/a
 import { Bell, Lock, LogOut, Shield } from "@/components/ui/icons";
 import { Avatar } from "@/components/ui/misc";
 import { useRealtime } from "@/hooks/useRealtime";
+import { pullSharedAdminState } from "@/lib/sharedStateSync";
 import { BrandMark } from "./BrandMark";
 import { Footer } from "./Footer";
 import { useTenantCtx } from "./TenantContext";
@@ -58,6 +59,13 @@ export function PortalLayout() {
   const appId = appMatch?.params.appId && appMatch.params.appId !== "" ? appMatch.params.appId : null;
   const notifications = useNotifications(tenant.slug, Boolean(me.data));
   const [, setNotifVersion] = useState(0);
+
+  useEffect(() => {
+    void pullSharedAdminState(tenant.slug);
+    const onFocus = () => void pullSharedAdminState(tenant.slug);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [tenant.slug]);
 
   useEffect(() => {
     const onUpdate = () => setNotifVersion((v) => v + 1);

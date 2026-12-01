@@ -232,3 +232,98 @@ export interface Paginated<T> {
   items: T[];
   nextCursor: string | null;
 }
+
+
+export type GazeZone = "CENTER" | "LEFT" | "RIGHT" | "UP" | "DOWN" | "OFF_SCREEN_OR_UNCERTAIN";
+export type HeadPoseOrientation = "CENTER" | "LEFT" | "RIGHT" | "UP" | "DOWN" | "TURNED_AWAY";
+export type IdentityVerificationStatus =
+  | "VERIFIED"
+  | "FACE_ABSENT"
+  | "MULTIPLE_FACES"
+  | "FACE_MISMATCH"
+  | "LIVENESS_FAILED"
+  | "PENDING"
+  | "SUSPECTED_MISMATCH"
+  | "UNKNOWN"
+  | "VERIFICATION_PENDING"
+  | "LIVENESS_INCONCLUSIVE"
+  | "MULTIPLE_PEOPLE"
+  | "FACE_UNAVAILABLE"
+  | "POSSIBLE_MISMATCH"
+  | "INCONCLUSIVE"
+  | "IDENTITY_VERIFIED";
+
+export interface GazeTelemetry {
+  zone: GazeZone;
+  horizontalRatio: number;
+  verticalRatio: number;
+  confidence: number;
+  sustainedDurationMs: number;
+}
+
+export interface HeadPoseTelemetry {
+  yaw: number;
+  pitch: number;
+  roll: number;
+  orientation: HeadPoseOrientation;
+  deviationDeg: number;
+  sustainedDurationMs: number;
+}
+
+export interface DetectedObjectTelemetry {
+  label: string;
+  confidence: number;
+  bbox: [number, number, number, number];
+  durationMs: number;
+}
+
+export interface FacialActivityTelemetry {
+  ear: number;
+  eyeClosed: boolean;
+  prolongedClosureMs: number;
+  mar: number;
+  speaking: boolean;
+  faceOccluded: boolean;
+  occlusionConfidence: number;
+}
+
+export interface BodyVisibilityTelemetry {
+  bodyDetected: boolean;
+  bodyConfidence: number;
+  confidence?: number;
+  headVisible: boolean;
+  leftShoulderVisible: boolean;
+  rightShoulderVisible: boolean;
+  bothShouldersVisible: boolean;
+  upperTorsoVisible: boolean;
+  leftElbowVisible?: boolean;
+  rightElbowVisible?: boolean;
+  bodyFrameHeightPercentage: number;
+  meetsMinHeightThreshold: boolean;
+  bodyPosition: "CENTER" | "LEFT" | "RIGHT" | "TOO_HIGH" | "TOO_LOW" | "OUT_OF_FRAME";
+  framingStatus: "OPTIMAL" | "TOO_FAR" | "TOO_CLOSE" | "OUT_OF_FRAME" | "LEANING_OR_OCCLUDED";
+  framingGuidance?: string;
+  sustainedDeviationMs?: number;
+  keypoints?: {
+    nose?: [number, number];
+    leftShoulder?: [number, number];
+    rightShoulder?: [number, number];
+    leftElbow?: [number, number];
+    rightElbow?: [number, number];
+    midHip?: [number, number];
+  };
+}
+
+export interface AudioActivityTelemetry {
+  enabled: boolean;
+  active: boolean;
+  rmsLevel: number;
+  speechDetected: boolean;
+}
+
+export interface RiskScoreTelemetry {
+  overallScore: number;
+  riskLevel: "LOW" | "MEDIUM" | "HIGH";
+  activeIncidents: string[];
+  topContributingFactors: string[];
+}

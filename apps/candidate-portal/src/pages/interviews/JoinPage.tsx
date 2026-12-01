@@ -5,6 +5,8 @@ import { ErrorState, InlineError, PageLoader } from "@/components/ui/feedback";
 import { Check, ChevronLeft, Clock, Monitor, Shield, Video } from "@/components/ui/icons";
 import { Avatar } from "@/components/ui/misc";
 import { useProctoring } from "@/hooks/useProctoring";
+import { useProctoringLab } from "@/hooks/useProctoringLab";
+import { GazeCalibrationModal, ProctoringLabStatusCard } from "@/components/proctoring/ProctoringLabPanel";
 import { sendEmailNotification } from "@/lib/emailService";
 import { useFormat } from "@/lib/format";
 import { PreJoin, type LocalUserChoices } from "@livekit/components-react";
@@ -74,6 +76,111 @@ export function JoinPage() {
     displaysCount: 1,
     power: "AC Power",
   });
+  const [r3CamStream, setR3CamStream] = useState<MediaStream | null>(null);
+
+  const proctoringLab = useProctoringLab({
+    roundLabel: "Round 3 (Interview)",
+    candidateName: me.data?.displayName || "Candidate",
+    onViolation: (eventType, description, severity) => {
+      setR3Violations((prev) => {
+        const next = [
+          ...prev.slice(-19),
+          {
+            id: `r3-ai-${Date.now()}`,
+            eventType,
+            description,
+            timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+          },
+        ];
+        fetch(`/api/t/${tenant.slug}/workflow/applications/${appId}/round3/attendance`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+          body: JSON.stringify({
+            action: "TELEMETRY",
+            proctoringSummary: {
+              mode: "PROCTORING_LAB_AI",
+              violationCount: next.length,
+              events: next,
+              displaysCount: r3PortMonitor.displaysCount,
+            },
+          }),
+        }).catch(() => {});
+        fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+          body: JSON.stringify({
+            candidateId: appId,
+            eventType,
+            description,
+            severity,
+            violationCount: next.length,
+          }),
+        }).catch(() => {});
+        return next;
+      });
+    },
+  });
+
+  useEffect(() => {
+    if (!isRound3 || !choices || left || !choices.videoEnabled) return;
+    let active = true;
+    let localStream: MediaStream | null = null;
+    navigator.mediaDevices
+      .getUserMedia({
+        video: choices.videoDeviceId ? { deviceId: choices.videoDeviceId, width: 640, height: 360 } : { width: 640, height: 360 },
+        audio: false,
+      })
+      .then((s) => {
+        if (!active) {
+          s.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
+        localStream = s;
+        setR3CamStream(s);
+        void proctoringLab.start(s);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+      void proctoringLab.stop();
+      if (localStream) {
+        localStream.getTracks().forEach((tr) => tr.stop());
+      }
+      setR3CamStream(null);
+    };
+  }, [isRound3, choices, left]);
+
+  // Notify Admin Interviews module when candidate enters Round 3 lobby waiting for approval
+  useEffect(() => {
+    if (!isRound3 || choices || left) return;
+    try {
+      const raw = localStorage.getItem("bh_interview_lobby_notifications");
+      const list = raw ? JSON.parse(raw) : [];
+      const arr = Array.isArray(list) ? list : [];
+      const roundLabel = "Round 3: Manager Interview";
+      const exists = arr.some((n: any) => n.candidateId === appId && n.roundLabel === roundLabel && !n.admitted);
+      if (!exists) {
+        const next = [
+          {
+            id: `lobby-r3-${appId}-${Date.now()}`,
+            candidateId: appId,
+            candidateName: me.data?.displayName || "Candidate",
+            candidateEmail: me.data?.email || "",
+            jobTitle: "Manager Round",
+            roundLabel,
+            joinedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            read: false,
+            admitted: false,
+          },
+          ...arr.slice(0, 29),
+        ];
+        localStorage.setItem("bh_interview_lobby_notifications", JSON.stringify(next));
+        window.dispatchEvent(new Event("storage"));
+        window.dispatchEvent(new Event("bh_interview_notifications_updated"));
+      }
+    } catch {}
+  }, [isRound3, choices, left, appId, me.data?.displayName, me.data?.email]);
 
   // Record Round 3 proctoring & attendance on join
   useEffect(() => {
@@ -138,15 +245,75 @@ export function JoinPage() {
         const res = await fetch("http://127.0.0.1:4899/status");
         if (res.ok) {
           const data = await res.json();
+          const usbCount = data.usb?.count || 0;
+          const displaysCount = data.displays?.count || 1;
+          const hasDataPort =
+            Boolean(data.usb?.hasDataPort) ||
+            (Array.isArray(data.usb?.devices) && data.usb.devices.some((d: any) => d.dataCapable !== false));
           setR3PortMonitor({
             connected: true,
-            usbCount: data.usb?.count || 0,
-            displaysCount: data.displays?.count || 1,
+            usbCount,
+            displaysCount,
             power: data.power?.label || "AC Power",
           });
-          if (data.displays?.count > 1) {
-            logEvent("MULTI_DISPLAY", `External display detected (${data.displays.count} monitors).`);
+
+          const broadcast = new BroadcastChannel("bh_proctor_alerts");
+          broadcast.postMessage({
+            candidateId: appId,
+            displaysCount,
+            usbCount,
+          });
+
+          if (displaysCount > 1) {
+            const desc = `External display detected (${displaysCount} monitors).`;
+            logEvent("MULTI_DISPLAY", desc);
+            broadcast.postMessage({
+              candidateId: appId,
+              eventType: "EXTERNAL_SCREEN_CONNECTED",
+              description: desc,
+              severity: "CRITICAL",
+              source: "DISPLAY_GUARD",
+              displaysCount,
+              usbCount,
+            });
+            fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+              body: JSON.stringify({
+                candidateId: appId,
+                eventType: "MULTI_DISPLAY",
+                description: desc,
+                severity: "CRITICAL",
+                hardwareSnapshot: { displaysCount, usbCount },
+              }),
+            }).catch(() => {});
           }
+
+          if (hasDataPort || usbCount > 0) {
+            const desc = `External USB / data port detected (${usbCount || 1} device).`;
+            logEvent("PORT_DETECTED", desc);
+            broadcast.postMessage({
+              candidateId: appId,
+              eventType: "PORT_DETECTED",
+              description: desc,
+              severity: "CRITICAL",
+              source: "PORT_MONITOR",
+              displaysCount,
+              usbCount,
+            });
+            fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+              body: JSON.stringify({
+                candidateId: appId,
+                eventType: "EXTERNAL_DATA_PORT",
+                description: desc,
+                severity: "CRITICAL",
+                hardwareSnapshot: { displaysCount, usbCount },
+              }),
+            }).catch(() => {});
+          }
+          broadcast.close();
         }
       } catch {}
     }, 4000);
@@ -251,6 +418,45 @@ export function JoinPage() {
   const join = async (c: LocalUserChoices) => {
     setError(null);
     try {
+      // Check if candidate has a booked slot in bh_interview_slots_all so they join the same LiveKit room as the admin interviewer
+      let slotRoomName: string | null = null;
+      try {
+        const rawSlots = localStorage.getItem("bh_interview_slots_all");
+        const parsedSlots = rawSlots ? JSON.parse(rawSlots) : [];
+        if (Array.isArray(parsedSlots)) {
+          const matchedSlot = parsedSlots.find(
+            (s: any) =>
+              s.status === "BOOKED" &&
+              (s.bookedCandidateId === appId ||
+                (candidateInfo.email &&
+                  s.bookedCandidateEmail?.toLowerCase() === candidateInfo.email.toLowerCase()))
+          );
+          if (matchedSlot?.id) {
+            slotRoomName = `bh-slot-${matchedSlot.id}`;
+          }
+        }
+      } catch {}
+
+      if (slotRoomName) {
+        const res = await fetch(`/api/t/${tenant.slug}/interview-room-token`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+          body: JSON.stringify({
+            roomName: slotRoomName,
+            participantName: me.data?.displayName || candidateInfo.name || "Candidate",
+            participantIdentity: `candidate:${appId}`,
+            isHost: false,
+          }),
+        });
+        if (res.ok) {
+          const tokenDto = (await res.json()) as JoinTokenDto;
+          setConn(tokenDto);
+          setChoices(c);
+          setLeft(false);
+          return;
+        }
+      }
+
       const tokenDto = await fetchJoinToken(tenant.slug, roundId);
       setConn(tokenDto);
       setChoices(c);
@@ -378,16 +584,33 @@ export function JoinPage() {
 
       {conn && choices && !left ? (
         <div className="flex flex-col gap-4">
-          <LiveKitRoom conn={conn} choices={choices} onLeave={() => setLeft(true)} onError={setError} />
-          <div className="flex justify-end">
-            <Button
-              loading={passingRound}
-              onClick={() => void handleConcludeCall()}
-              className="bg-brand text-white font-bold"
-            >
-              Conclude Call & Advance →
-            </Button>
+          <div className="flex items-center justify-between rounded-2xl border border-line bg-white px-5 py-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F5C46] text-xs font-extrabold text-white">
+                T
+              </span>
+              <div className="leading-tight">
+                <strong className="text-xs font-bold text-ink block">
+                  {isRound2 ? "Round 2 · Live Task" : isRound3 ? "Round 3 · Interview" : r.title}
+                </strong>
+                <span className="text-[11px] text-ink-muted">{candidateInfo.jobTitle}</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 py-1 text-[11px] font-semibold text-ink">
+                <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+                Live
+              </span>
+              <Button
+                loading={passingRound}
+                onClick={() => void handleConcludeCall()}
+                className="bg-[#0F5C46] hover:opacity-95 text-white font-bold text-xs"
+              >
+                {isRound3 ? "End & Submit" : "Submit & Advance →"}
+              </Button>
+            </div>
           </div>
+          <LiveKitRoom conn={conn} choices={choices} onLeave={() => setLeft(true)} onError={setError} />
         </div>
       ) : choices && !left ? (
         /* Interactive In-App WebRTC Video Conference Room */
@@ -515,7 +738,25 @@ export function JoinPage() {
                 {r3Violations.length} Focus / Integrity Events Logged
               </span>
             </div>
+            <div className="w-full">
+              <ProctoringLabStatusCard
+                telemetry={proctoringLab.telemetry}
+                calibrated={proctoringLab.calibrated}
+                baselineOk={proctoringLab.baselineOk}
+                onStartCalibration={() => void proctoringLab.startCalibration()}
+              />
+            </div>
           </div>
+          <GazeCalibrationModal
+            open={proctoringLab.calibrating}
+            stream={r3CamStream}
+            target={proctoringLab.calibrationTarget}
+            step={proctoringLab.calibrationStep}
+            total={proctoringLab.calibrationTotal}
+            error={proctoringLab.calibrationError}
+            onCaptureDot={() => r3CamStream && void proctoringLab.submitCalibrationDot(r3CamStream)}
+            onCancel={proctoringLab.cancelCalibration}
+          />
 
           {/* In-Call Live Whiteboard / Code Scratchpad */}
           {activeTab === "WHITEBOARD" && (
@@ -549,28 +790,138 @@ export function JoinPage() {
             </Button>
           </div>
         </div>
-      ) : (
-        <section className="card flex flex-col gap-5 md:p-8">
-          <p className="text-sm leading-relaxed text-ink-2">{t("interviews.lobbyBody")}</p>
-          <div data-lk-theme="default" className="overflow-hidden rounded-2xl">
-            <PreJoin
-              defaults={{
-                username: me.data?.displayName ?? candidateInfo.name,
-                videoEnabled: true,
-                audioEnabled: true,
+      ) : (() => {
+        const camReady = proctor.checks.camera === "ok" && Boolean(proctor.camera);
+        const screenReady = proctor.checks.screen === "ok";
+        const gazeReady = proctoringLab.calibrated;
+        const precheckStep = !camReady ? 1 : !screenReady ? 2 : !gazeReady ? 3 : 4;
+
+        return (
+          <section className="card flex flex-col gap-5 md:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+              <div>
+                <h2 className="text-base font-bold text-ink">Pre-Call Security &amp; Device Check</h2>
+                <p className="text-xs text-ink-muted">
+                  Complete camera, entire screen share, and eye gaze calibration before joining.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                {[
+                  { n: 1, label: "Camera", done: camReady },
+                  { n: 2, label: "Screen", done: screenReady },
+                  { n: 3, label: "Look check", done: gazeReady },
+                  { n: 4, label: "Join", done: false },
+                ].map((s) => (
+                  <span
+                    key={s.n}
+                    className={clsx(
+                      "rounded-full px-2.5 py-0.5 text-[11px] border",
+                      s.done
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                        : precheckStep === s.n
+                        ? "bg-ink text-white border-ink"
+                        : "bg-canvas border-line text-ink-muted"
+                    )}
+                  >
+                    {s.done ? "✓ " : `${s.n}. `}
+                    {s.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {precheckStep < 4 ? (
+              <div className="rounded-2xl border border-line bg-canvas/50 p-6 space-y-4">
+                {precheckStep === 1 && (
+                  <div className="space-y-3">
+                    <p className="text-sm font-semibold text-ink">
+                      Step 1: Turn on your camera and center your face &amp; shoulders in frame.
+                    </p>
+                    <Button
+                      onClick={async () => {
+                        const cam = await proctor.acquireCamera();
+                        if (cam) {
+                          setR3CamStream(cam);
+                          void proctoringLab.captureBaseline(cam);
+                        }
+                      }}
+                      className="bg-[#0F5C46] text-white font-bold text-xs"
+                    >
+                      <Video size={14} className="mr-1.5" />
+                      Turn on Camera &amp; Verify Position
+                    </Button>
+                  </div>
+                )}
+
+                {precheckStep === 2 && (
+                  <div className="space-y-3">
+                    <p className="text-sm font-semibold text-ink">
+                      Step 2: Share your entire screen so the interviewer can observe your work.
+                    </p>
+                    <Button
+                      onClick={() => void proctor.acquireScreen()}
+                      className="bg-[#0F5C46] text-white font-bold text-xs"
+                    >
+                      <Monitor size={14} className="mr-1.5" />
+                      Share Entire Screen
+                    </Button>
+                  </div>
+                )}
+
+                {precheckStep === 3 && (
+                  <div className="space-y-3">
+                    <p className="text-sm font-semibold text-ink">
+                      Step 3: Complete the 5-point eye gaze look check.
+                    </p>
+                    <Button
+                      onClick={() => void proctoringLab.startCalibration()}
+                      className="bg-[#0F5C46] text-white font-bold text-xs"
+                    >
+                      Start Look Check
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <div data-lk-theme="default" className="overflow-hidden rounded-2xl">
+                  <PreJoin
+                    defaults={{
+                      username: me.data?.displayName ?? candidateInfo.name,
+                      videoEnabled: true,
+                      audioEnabled: true,
+                    }}
+                    onSubmit={(c) => void join(c)}
+                    joinLabel={t("interviews.joinNow")}
+                    micLabel={t("interviews.micLabel")}
+                    camLabel={t("interviews.camLabel")}
+                    userLabel={t("interviews.nameLabel")}
+                    persistUserChoices
+                  />
+                </div>
+                <InlineError error={error} />
+              </>
+            )}
+
+            <GazeCalibrationModal
+              open={proctoringLab.calibrating}
+              stream={proctor.camera || r3CamStream}
+              target={proctoringLab.calibrationTarget}
+              step={proctoringLab.calibrationStep}
+              total={proctoringLab.calibrationTotal}
+              error={proctoringLab.calibrationError}
+              sampling={proctoringLab.calibrationSampling}
+              progress={proctoringLab.calibrationProgress}
+              remainingSec={proctoringLab.calibrationRemainingSec}
+              onCaptureDot={() => {
+                const s = proctor.camera || r3CamStream;
+                if (s) void proctoringLab.submitCalibrationDot(s);
               }}
-              onSubmit={(c) => void join(c)}
-              joinLabel={t("interviews.joinNow")}
-              micLabel={t("interviews.micLabel")}
-              camLabel={t("interviews.camLabel")}
-              userLabel={t("interviews.nameLabel")}
-              persistUserChoices
+              onCancel={proctoringLab.cancelCalibration}
             />
-          </div>
-          <InlineError error={error} />
-          <p className="text-[13px] text-ink-muted">{t("interviews.trouble")}</p>
-        </section>
-      )}
+          </section>
+        );
+      })()}
     </>
   );
 }

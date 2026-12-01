@@ -34,3 +34,7 @@ export function attachSocket(server: HttpServer) {
 export function emitToUser(userId: string, event: string, payload: unknown) {
   io?.to(`user:${userId}`).emit(event, payload);
 }
+
+export function emitToAttempt(attemptId: string, event: string, payload: unknown) {
+  io?.emit(event, { attemptId, ...(typeof payload === "object" && payload !== null ? payload : { payload }) });
+}

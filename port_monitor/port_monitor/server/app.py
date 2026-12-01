@@ -7,7 +7,7 @@ from typing import Any, Optional
 from ..monitors.bus import get_high_speed_bus_state
 from ..monitors.display import get_display_state
 from ..monitors.network import get_ethernet_state
-from ..monitors.power import get_power_state
+from ..monitors.power import get_power_details, get_power_state
 from ..monitors.storage import get_removable_media_state
 from ..monitors.usb import USBMonitorService, usb_device_label
 from ..proctoring.telemetry import ProctoringTelemetryEngine
@@ -62,13 +62,43 @@ class ProctoringRequestHandler(BaseHTTPRequestHandler):
         formatted_displays = [{"instance": k, "type": v} for k, v in displays.items()]
         ethernet = get_ethernet_state() or {}
         formatted_ethernet = [{"interface": k, "connected": v[0], "name": v[1]} for k, v in ethernet.items()]
+        removable = get_removable_media_state() or {}
+        high_speed_bus = get_high_speed_bus_state() or {}
+        power_details = get_power_details()
+
+        # Also check if any USB device label indicates a USB-C / Type-C / PD / Dock cable
+        usbc_usb_match = any(
+            any(tok in d["label"].lower() for tok in ("type-c", "usb-c", "usbc", "ucsi", "power delivery", "billboard"))
+            for d in formatted_usb
+        )
+        power_data_capable = bool(power_details.get("dataCapable")) or (bool(power_details.get("connected")) and usbc_usb_match)
+
+        external_data_ports: list[dict[str, str]] = []
+        for d in formatted_usb:
+            external_data_ports.append({"category": "USB", "label": d["label"]})
+        for disp in formatted_displays:
+            external_data_ports.append({"category": "DISPLAY", "label": f"External Display ({disp['type']})"})
+        for eth in formatted_ethernet:
+            if eth.get("connected"):
+                external_data_ports.append({"category": "ETHERNET", "label": f"Ethernet Adapter ({eth['name']})"})
+        for k, v in (removable.items() if isinstance(removable, dict) else []):
+            external_data_ports.append({"category": "STORAGE", "label": f"Removable Storage ({k}: {v})"})
+        for k, v in (high_speed_bus.items() if isinstance(high_speed_bus, dict) else []):
+            external_data_ports.append({"category": "HIGH_SPEED_BUS", "label": f"High-Speed Bus ({k}: {v})"})
+        if power_data_capable:
+            external_data_ports.append({
+                "category": "POWER_USBC",
+                "label": "USB Type-C Power Cable (Data-Capable Port — Use non-data barrel charger or battery)",
+            })
 
         payload = {
             "status": "ONLINE",
             "proctoringMode": "HIGH_ASSURANCE",
             "power": {
-                "connected": get_power_state(),
-                "label": "AC Power Connected" if get_power_state() else "Battery",
+                "connected": power_details.get("connected"),
+                "powerType": "USB_C_PD" if power_data_capable else power_details.get("powerType", "AC_BARREL"),
+                "dataCapable": power_data_capable,
+                "label": "USB Type-C Power Cable (Alert: Data Transfer Possible)" if power_data_capable else power_details.get("label", "AC Power"),
             },
             "usb": {
                 "count": len(formatted_usb),
@@ -80,8 +110,10 @@ class ProctoringRequestHandler(BaseHTTPRequestHandler):
                 "multiDisplayDetected": len(formatted_displays) > 0,
             },
             "ethernet": formatted_ethernet,
-            "removableStorage": get_removable_media_state() or {},
-            "highSpeedBus": get_high_speed_bus_state() or {},
+            "removableStorage": removable,
+            "highSpeedBus": high_speed_bus,
+            "portsClear": len(external_data_ports) == 0,
+            "externalDataPorts": external_data_ports,
             "violations": self.engine.get_summary(),
         }
 

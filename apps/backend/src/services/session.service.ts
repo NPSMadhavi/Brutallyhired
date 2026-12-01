@@ -6,6 +6,23 @@ import { randomToken, sha256Hex } from "../utils/crypto.js";
 import { addMs, days } from "../utils/time.js";
 
 export const SESSION_COOKIE = isProd ? "__Host-verity_sid" : "verity_sid";
+export const SESSION_COOKIE_CANDIDATE = "verity_lab_cand_sid";
+export const SESSION_COOKIE_ADMIN = "verity_lab_admin_sid";
+
+export async function findOrCreateLabUser(email: string, displayName?: string): Promise<User> {
+  const normalized = email.toLowerCase().trim();
+  const existing = await prisma.user.findUnique({ where: { email: normalized } });
+  if (existing) return existing;
+  return prisma.user.create({
+    data: { email: normalized, displayName: displayName || normalized.split("@")[0] || "Lab User", emailVerifiedAt: new Date() },
+  });
+}
+
+export async function storeSessionToken(token: string, user: User, expiresAt: Date) {
+  await prisma.session.create({
+    data: { id: sha256Hex(token), userId: user.id, expiresAt },
+  });
+}
 
 /** Opaque random token in an HttpOnly cookie; only its SHA-256 is stored. */
 export async function startSession(req: Request, res: Response, userId: string) {

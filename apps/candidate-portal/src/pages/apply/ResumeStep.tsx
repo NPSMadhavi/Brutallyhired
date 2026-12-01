@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ACCEPTED_RESUME_MIME, resumeSummarySchema, type ResumeSummary } from "@verity/shared";
+import { getDocumentProxy } from "unpdf";
 import { clsx } from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -19,6 +20,59 @@ import { useApply } from "./ApplyLayout";
 const MAX_UPLOAD_MB = 5;
 const COVER_MAX = 4000;
 const ACCEPT = [...ACCEPTED_RESUME_MIME, ".pdf", ".doc", ".docx", ".rtf"].join(",");
+
+const KNOWN_SKILLS = [
+  "Python", "JavaScript", "TypeScript", "React", "Node.js", "Java", "C++", "C#", "Go",
+  "Machine Learning", "Deep Learning", "Artificial Intelligence", "NLP", "Computer Vision",
+  "TensorFlow", "PyTorch", "Scikit-learn", "Pandas", "NumPy", "SQL", "PostgreSQL", "MongoDB",
+  "AWS", "Azure", "Google Cloud", "Docker", "Kubernetes", "Power BI", "Excel", "HTML", "CSS",
+  "Data Science", "Statistics", "FastAPI", "Flask", "Django", "Git", "REST API", "GraphQL",
+];
+
+async function extractResumeSummaryFromFile(file: File): Promise<ResumeSummary> {
+  let rawText = "";
+  try {
+    if (file.name.toLowerCase().endsWith(".pdf") || file.type === "application/pdf") {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const proxy = await getDocumentProxy(buf);
+      const chunks: string[] = [];
+      for (let p = 1; p <= Math.min(proxy.numPages, 6); p++) {
+        const page = await proxy.getPage(p);
+        const tc = await page.getTextContent();
+        chunks.push((tc.items as any[]).map((it) => it.str || "").join(" "));
+      }
+      rawText = chunks.join("\n");
+    } else {
+      rawText = await file.text();
+    }
+  } catch {
+    rawText = "";
+  }
+
+  const lower = rawText.toLowerCase();
+  const matchedSkills = KNOWN_SKILLS.filter((s) => lower.includes(s.toLowerCase()));
+
+  const expMatch =
+    rawText.match(/(\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?)\s*(?:of\s*)?(?:experience)?)/i) ||
+    rawText.match(/experience\s*[:\-]?\s*(\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?))/i);
+  const totalExperience = expMatch ? expMatch[1]!.trim() : "";
+
+  const eduPatterns = ["B.Tech", "B.E", "M.Tech", "MCA", "BCA", "B.Sc", "M.Sc", "MBA", "PhD", "Bachelor", "Master"];
+  const education = eduPatterns.filter((e) => new RegExp(`\\b${e.replace(".", "\\.")}`, "i").test(rawText));
+
+  const roleMatch = rawText.match(
+    /(Senior\s+[\w\s/]+?(?:Engineer|Developer|Scientist|Architect|Manager|Analyst)|Machine Learning Engineer|Data Scientist|Full[\s-]Stack Developer|Software Engineer|Software Developer|Backend Developer|Frontend Developer)/i
+  );
+  const currentRole = roleMatch ? roleMatch[1]!.trim() : "";
+
+  return {
+    currentRole,
+    totalExperience,
+    education: education.slice(0, 3),
+    skills: matchedSkills.slice(0, 15),
+    certifications: [],
+  };
+}
 
 function SummaryView({ s }: { s: ResumeSummary }) {
   const { t } = useTranslation();
@@ -138,9 +192,25 @@ export function ResumeStep() {
   const me = useMe();
   const { draft, nextPath, pathFor } = useApply();
   const upload = useUploadResume(tenant.slug, draft.id);
+  const saveSummary = useSaveResumeSummary(tenant.slug, draft.id);
   const [editing, setEditing] = useState(false);
+  const [localSummary, setLocalSummary] = useState<ResumeSummary | null>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const status = draft.resumeReadStatus;
+
+  const parseAndSaveClientSummary = async (file: File) => {
+    const extracted = await extractResumeSummaryFromFile(file);
+    setLocalSummary(extracted);
+    try {
+      const cur = JSON.parse(localStorage.getItem(`bh_draft_${draft.id}`) || "{}");
+      cur.resumeSummary = extracted;
+      cur.resumeReadStatus = "READ";
+      localStorage.setItem(`bh_draft_${draft.id}`, JSON.stringify(cur));
+    } catch {}
+    if (extracted.skills.length > 0 || extracted.currentRole || extracted.totalExperience) {
+      saveSummary.mutate(extracted);
+    }
+  };
 
   // Keep local draft storage synchronized with backend AI extraction results
   useEffect(() => {
@@ -226,6 +296,7 @@ export function ResumeStep() {
                       localStorage.setItem(`bh_draft_${draft.id}`, JSON.stringify(parsed));
                     } catch { }
                   }
+                  void parseAndSaveClientSummary(file);
                   upload.mutate(file);
                 }
                 e.target.value = "";
@@ -281,13 +352,14 @@ export function ResumeStep() {
                   localStorage.setItem(`bh_draft_${draft.id}`, JSON.stringify(parsed));
                 } catch { }
               }
+              void parseAndSaveClientSummary(file);
               upload.mutate(file);
             }}
           />
         )}
         <InlineError error={upload.error} />
 
-        {draft.resume && status === "READ" && draft.resumeSummary && (
+        {draft.resume && (status === "READ" || Boolean(localSummary)) && (draft.resumeSummary || localSummary) && (
           <div className="flex flex-col gap-1 rounded-2xl border border-[#DCE5FF] bg-[#F5F8FF] px-5 py-5">
             <div className="flex items-center gap-2.5">
               <Sparkle size={18} className="text-info-ink" />
@@ -295,16 +367,20 @@ export function ResumeStep() {
               {!editing && <Button variant="text" onClick={() => setEditing(true)}>{t("common.edit")}</Button>}
             </div>
             <p className="mb-2 text-[13px] text-ink-2">{t("apply.resume.readBody")}</p>
-            {editing ? <SummaryEditor initial={draft.resumeSummary} onSaved={() => setEditing(false)} /> : <SummaryView s={draft.resumeSummary} />}
+            {editing ? (
+              <SummaryEditor initial={draft.resumeSummary ?? localSummary} onSaved={() => setEditing(false)} />
+            ) : (
+              <SummaryView s={(draft.resumeSummary ?? localSummary)!} />
+            )}
           </div>
         )}
-        {draft.resume && status === "UNAVAILABLE" && (
+        {draft.resume && status === "UNAVAILABLE" && !localSummary && (
           <div className="flex flex-col gap-4">
             <Notice tone="warn">
               <p className="font-semibold">{t("apply.resume.unavailableTitle")}</p>
               <p>{t("apply.resume.unavailableBody")}</p>
             </Notice>
-            <SummaryEditor initial={draft.resumeSummary} onSaved={() => undefined} />
+            <SummaryEditor initial={draft.resumeSummary ?? localSummary} onSaved={() => undefined} />
           </div>
         )}
       </section>

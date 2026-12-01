@@ -5,6 +5,7 @@ import { z } from "zod";
 import { storeBuffer } from "../services/file.service.js";
 import { internalEvent, publishMilestone } from "../services/notification.service.js";
 import { ah, conflict, HttpError, notFound, parse } from "../utils/errors.js";
+import { ensureRound1QuestionsGenerated } from "../services/automation.service.js";
 import { tenantOf, userOf } from "../utils/request.js";
 import { addMs, minutes } from "../utils/time.js";
 
@@ -80,6 +81,9 @@ export const startAttempt = ah(async (req, res) => {
     return res.json(attemptDto(await ownedAttempt(req, invite.attempt.id)));
   }
   if (invite.status !== "INVITED") throw conflict(`assessment_${invite.status.toLowerCase()}`);
+  if (invite.template.questions.length === 0) {
+    await ensureRound1QuestionsGenerated(invite.id, 20);
+  }
   const now = new Date();
   const attempt = await prisma.$transaction(async (tx) => {
     const claimed = await tx.assessmentInvite.updateMany({ where: { id: invite.id, status: "INVITED" }, data: { status: "IN_PROGRESS" } });

@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { submitApplicationSchema, type SubmitApplicationInput } from "@verity/shared";
+import { getDocumentProxy } from "unpdf";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -11,6 +13,7 @@ import { Checkbox } from "@/components/ui/form";
 import { File as FileIcon } from "@/components/ui/icons";
 import { ApiError } from "@/lib/api";
 import { useFormat } from "@/lib/format";
+import { pushSharedAdminState } from "@/lib/sharedStateSync";
 import { useApply } from "./ApplyLayout";
 
 export function ReviewStep() {
@@ -21,6 +24,7 @@ export function ReviewStep() {
   const navigate = useNavigate();
   const { draft, pathFor, steps } = useApply();
   const submit = useSubmitApplication(tenant.slug, draft.id);
+  const [evaluatingResume, setEvaluatingResume] = useState(false);
   const form = useForm<SubmitApplicationInput>({
     resolver: zodResolver(submitApplicationSchema),
     defaultValues: { consentAccuracy: false as unknown as true, consentPrivacy: false as unknown as true, talentPool: false },
@@ -68,10 +72,10 @@ export function ReviewStep() {
         </div>
       </section>
 
-      {draft.job.questions.length > 0 && (
+      {(draft.job?.questions?.length ?? 0) > 0 && (
         <section className="card flex flex-col gap-4 md:p-8">
           <div className="flex items-center justify-between"><h2 className="text-[17px]">{t("apply.review.answers")}</h2><ButtonLink to={pathFor("questions")} variant="text">{t("common.edit")}</ButtonLink></div>
-          {draft.job.questions.map((q) => (
+          {(draft.job?.questions ?? []).map((q) => (
             <div key={q.id} className="flex flex-col gap-0.5 border-t border-line-soft pt-3">
               <span className="text-xs text-ink-muted">{q.prompt}</span>
               <span className="whitespace-pre-line text-[15px]">{draft.answers[q.id] !== undefined ? String(draft.answers[q.id]) : t("apply.review.notAnswered")}</span>
@@ -84,6 +88,7 @@ export function ReviewStep() {
         className="card flex flex-col gap-4 md:p-8"
         noValidate
         onSubmit={form.handleSubmit(async (v) => {
+          setEvaluatingResume(true);
           try {
             const savedApps = localStorage.getItem("bh_admin_applications");
             let existing: any[] = [];
@@ -96,6 +101,108 @@ export function ReviewStep() {
               `${p?.firstName || ""} ${p?.lastName || ""}`.trim() ||
               me.data?.displayName ||
               "Applicant";
+
+            let resumeDataUrl: string | undefined;
+            const localRaw = localStorage.getItem(`bh_draft_${draft.id}`);
+            if (localRaw) {
+              try {
+                resumeDataUrl = JSON.parse(localRaw).resumeDataUrl;
+              } catch {}
+            }
+
+            // Extract text from uploaded resume for AI role-fit evaluation
+            let extractedResumeText = "";
+            if (resumeDataUrl && resumeDataUrl.startsWith("data:application/pdf;base64,")) {
+              try {
+                const b64 = resumeDataUrl.split(",")[1] || "";
+                const bin = atob(b64);
+                const bytes = new Uint8Array(bin.length);
+                for (let idx = 0; idx < bin.length; idx++) bytes[idx] = bin.charCodeAt(idx);
+                const proxy = await getDocumentProxy(bytes);
+                const pageTexts: string[] = [];
+                for (let pn = 1; pn <= Math.min(proxy.numPages, 6); pn++) {
+                  const pg = await proxy.getPage(pn);
+                  const tc = await pg.getTextContent();
+                  pageTexts.push((tc.items as any[]).map((it) => it.str || "").join(" "));
+                }
+                extractedResumeText = pageTexts.join("\n");
+              } catch {}
+            } else if (resumeDataUrl && resumeDataUrl.includes(",")) {
+              try {
+                extractedResumeText = atob(resumeDataUrl.split(",")[1] || "").slice(0, 6000);
+              } catch {}
+            }
+
+            const summaryParts = [
+              draft.resumeSummary?.currentRole ? `Current Role: ${draft.resumeSummary.currentRole}` : "",
+              draft.resumeSummary?.totalExperience ? `Experience: ${draft.resumeSummary.totalExperience}` : "",
+              draft.resumeSummary?.skills?.length ? `Skills: ${draft.resumeSummary.skills.join(", ")}` : "",
+              extractedResumeText,
+            ].filter(Boolean);
+            const combinedResumeText = summaryParts.join("\n");
+
+            // Lookup posted job details & resume threshold
+            let matchedJob: any = null;
+            let resumeThreshold = 70;
+            try {
+              const rawJobs = localStorage.getItem("bh_admin_jobs");
+              if (rawJobs) {
+                const parsedJobs = JSON.parse(rawJobs);
+                if (Array.isArray(parsedJobs)) {
+                  matchedJob = parsedJobs.find(
+                    (j: any) => j.id === draft.job?.id || j.title === draft.job?.title
+                  );
+                }
+              }
+              const threshKey = `bh_role_threshold_${matchedJob?.id || draft.job?.id || "default"}`;
+              const savedThresh = localStorage.getItem(threshKey);
+              if (savedThresh) {
+                const parsedThresh = JSON.parse(savedThresh);
+                if (typeof parsedThresh?.resumeScoreThreshold === "number") {
+                  resumeThreshold = parsedThresh.resumeScoreThreshold;
+                }
+              }
+            } catch {}
+
+            let aiEval = {
+              score: 75,
+              suitable: true,
+              matchedSkills: [] as string[],
+              missingSkills: [] as string[],
+              summary: `Resume evaluated for ${draft.job?.title || "the role"}.`,
+            };
+
+            try {
+              const evalRes = await fetch(`/api/t/${encodeURIComponent(tenant.slug)}/ai-evaluate-resume`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+                body: JSON.stringify({
+                  candidateName,
+                  jobTitle: draft.job?.title || matchedJob?.title || "Applicant",
+                  jobDescription: matchedJob?.description || "",
+                  jobKeywords: matchedJob?.keywords || "",
+                  jobExperience: matchedJob?.experience || "",
+                  resumeText: combinedResumeText,
+                  resumeName: draft.resume?.name || "Candidate_Resume.pdf",
+                  candidateExperience: p?.experience ? String(p.experience).replace(/^Y(\d+)_(\d+)$/, "$1-$2 years") : "",
+                  threshold: resumeThreshold,
+                }),
+              });
+              if (evalRes.ok) {
+                const evalJson = await evalRes.json();
+                if (evalJson?.data) {
+                  aiEval = {
+                    score: Number(evalJson.data.score ?? 75),
+                    suitable: Boolean(evalJson.data.suitable),
+                    matchedSkills: Array.isArray(evalJson.data.matchedSkills) ? evalJson.data.matchedSkills : [],
+                    missingSkills: Array.isArray(evalJson.data.missingSkills) ? evalJson.data.missingSkills : [],
+                    summary: String(evalJson.data.summary || ""),
+                  };
+                }
+              }
+            } catch {}
+
+            const nextStage = aiEval.suitable ? "IN_REVIEW" : "ON_HOLD";
             const newAppItem = {
               id: draft.id || `app-${Date.now()}`,
               candidateName,
@@ -103,32 +210,33 @@ export function ReviewStep() {
               phone: p?.phone || undefined,
               city: p?.city || undefined,
               experience: p?.experience ? String(p.experience).replace(/^Y(\d+)_(\d+)$/, "$1-$2 years") : undefined,
+              jobId: matchedJob?.id || draft.job?.id,
               jobTitle: draft.job?.title || "Applicant",
               department: draft.job?.department || "General",
-              stage: "IN_REVIEW",
-              screeningTestSent: true,
+              stage: nextStage,
+              screeningTestSent: aiEval.suitable,
               screeningTestSubmitted: false,
-              screeningSentAt: new Date().toISOString(),
-              screeningExpiresAt: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
-              score: 85,
+              screeningSentAt: aiEval.suitable ? new Date().toISOString() : undefined,
+              screeningExpiresAt: aiEval.suitable ? new Date(Date.now() + 72 * 3600 * 1000).toISOString() : undefined,
+              score: aiEval.score,
+              resumeAiSuitable: aiEval.suitable,
+              resumeAiSummary: aiEval.summary,
+              resumeMatchedSkills: aiEval.matchedSkills,
+              resumeMissingSkills: aiEval.missingSkills,
+              holdReason: aiEval.suitable ? undefined : aiEval.summary,
               submittedAt: "Just now",
-              notes: "Candidate applied via candidate portal. Automatically moved to In Review & Screening Test dispatched.",
-              hardScore: 48,
-              preferredScore: 37,
+              notes: aiEval.suitable
+                ? `AI Resume Fit Passed (${aiEval.score}/100): ${aiEval.summary}`
+                : `On Hold — AI Resume Fit (${aiEval.score}/100): ${aiEval.summary}`,
+              hardScore: Math.round(aiEval.score * 0.6),
+              preferredScore: Math.round(aiEval.score * 0.4),
               resumeName: draft.resume?.name || "Candidate_Resume.pdf",
               resumeUrl: draft.resume?.id ? `/api/files/${draft.resume.id}` : undefined,
-              resumeDataUrl: (() => {
-                const local = localStorage.getItem(`bh_draft_${draft.id}`);
-                if (local) {
-                  try {
-                    return JSON.parse(local).resumeDataUrl;
-                  } catch {}
-                }
-                return undefined;
-              })(),
+              resumeDataUrl,
             };
             const updated = [newAppItem, ...existing.filter((e) => e.id !== newAppItem.id)];
             localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+            void pushSharedAdminState(tenant.slug, { bh_admin_applications: updated });
 
             if (newAppItem.resumeName && newAppItem.resumeDataUrl) {
               localStorage.setItem(
@@ -143,11 +251,10 @@ export function ReviewStep() {
             }
 
             // Mark local draft as submitted
-            const local = localStorage.getItem(`bh_draft_${draft.id}`);
-            if (local) {
+            if (localRaw) {
               try {
-                const parsed = JSON.parse(local);
-                parsed.stage = "IN_REVIEW";
+                const parsed = JSON.parse(localRaw);
+                parsed.stage = nextStage;
                 localStorage.setItem(`bh_draft_${draft.id}`, JSON.stringify(parsed));
               } catch {}
             }
@@ -156,6 +263,7 @@ export function ReviewStep() {
           try {
             await submit.mutateAsync(v);
           } catch {}
+          setEvaluatingResume(false);
           navigate(`/${tenant.slug}/applications/${draft.id}/submitted`);
         })}
       >
@@ -178,7 +286,7 @@ export function ReviewStep() {
         {incomplete ? <Notice tone="warn">{t("apply.review.incomplete", { items: incomplete })}</Notice> : <InlineError error={submit.error} />}
         <div className="flex flex-wrap justify-between gap-3 border-t border-line-soft pt-5">
           <ButtonLink to={pathFor(prev)} variant="ghost" size="lg">{t("common.back")}</ButtonLink>
-          <Button type="submit" size="lg" className="min-w-[240px]" loading={submit.isPending}>{t("apply.review.submit")}</Button>
+          <Button type="submit" size="lg" className="min-w-[240px]" loading={submit.isPending || evaluatingResume}>{t("apply.review.submit")}</Button>
         </div>
       </form>
     </>

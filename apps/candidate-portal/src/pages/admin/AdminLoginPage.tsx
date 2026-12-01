@@ -44,9 +44,39 @@ export function AdminLoginPage({ onLoginSuccess }: AdminLoginPageProps) {
       const enteredEmail = email.trim().toLowerCase();
       const validEmail = expectedEmail.toLowerCase();
 
-      if (enteredEmail === validEmail && password === expectedPassword) {
+      // Also allow any staff member registered in bh_admin_staff to log in with their email
+      let matchedStaff: { name?: string; email?: string; role?: string } | undefined;
+      try {
+        const rawStaff = localStorage.getItem("bh_admin_staff");
+        const staffList = rawStaff ? JSON.parse(rawStaff) : [];
+        if (Array.isArray(staffList)) {
+          matchedStaff = staffList.find(
+            (s: any) => String(s?.email || "").trim().toLowerCase() === enteredEmail
+          );
+        }
+      } catch {}
+
+      let customPassword: string | undefined;
+      try {
+        const rawPwds = localStorage.getItem("bh_admin_passwords");
+        const pwdsMap = rawPwds ? JSON.parse(rawPwds) : {};
+        if (pwdsMap && typeof pwdsMap[enteredEmail] === "string") {
+          customPassword = pwdsMap[enteredEmail];
+        }
+      } catch {}
+
+      const validPassword = customPassword ?? expectedPassword;
+
+      if ((enteredEmail === validEmail || Boolean(matchedStaff)) && password === validPassword) {
+        const resolvedName =
+          matchedStaff?.name ||
+          (enteredEmail === validEmail ? "Tanuja HR" : enteredEmail.split("@")[0] || "Interviewer");
+        const resolvedRole = matchedStaff?.role || "ADMIN";
+
         sessionStorage.setItem("admin_authenticated", "true");
         sessionStorage.setItem("admin_email", email.trim());
+        sessionStorage.setItem("admin_name", resolvedName);
+        sessionStorage.setItem("admin_role", resolvedRole);
         setIsLoading(false);
         if (onLoginSuccess) {
           onLoginSuccess();

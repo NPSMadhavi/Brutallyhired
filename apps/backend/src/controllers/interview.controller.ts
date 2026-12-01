@@ -8,7 +8,7 @@ import { emailRecruiters, internalEvent, publishMilestone } from "../services/no
 import { ah, conflict, HttpError, notFound, parse } from "../utils/errors.js";
 import { buildIcs } from "../utils/ics.js";
 import { tenantOf, userOf } from "../utils/request.js";
-import { addMs, hours, minutes } from "../utils/time.js";
+import { addMs, formatInTimeZone, hours, minutes } from "../utils/time.js";
 
 /** Candidates may change a booked time until this long before it starts. */
 const CHANGE_CUTOFF = hours(12);
@@ -85,7 +85,7 @@ export const bookSlot = ah(async (req, res) => {
     type: rescheduling ? "interview_rescheduled" : "interview_booked",
     data: { roundId: round.id, title: round.title, startsAt: updated.scheduledStart!.toISOString() },
     email: {
-      vars: { roundTitle: round.title, startsAt: updated.scheduledStart!.toUTCString() },
+      vars: { roundTitle: round.title, startsAt: formatInTimeZone(updated.scheduledStart!, tenant.timezone) },
       attachments: [{ filename: "interview.ics", content: icsFor(updated, tenant.name, tenant.slug), contentType: "text/calendar" }],
     },
     path: `/${tenant.slug}/applications/${round.applicationId}/interviews/${round.id}`,

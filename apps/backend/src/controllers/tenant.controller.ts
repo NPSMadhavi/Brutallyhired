@@ -7,6 +7,7 @@ import { env, aiEnabled } from "../config/env.js";
 import { jobPublic } from "../serializers/candidate.serializer.js";
 import { callAiJson } from "../services/ai.service.js";
 import { sendTemplate, type TemplateKey } from "../services/email.service.js";
+import { interviewToken } from "../services/livekit.service.js";
 import { toTenantPublic } from "../services/tenant.service.js";
 import { ah, notFound } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
@@ -136,7 +137,7 @@ export const sendNotificationEmail = ah(async (req, res) => {
   }
 
   try {
-    await sendTemplate({
+    const result = await sendTemplate({
       to,
       template: (template || "assessment_invited") as TemplateKey,
       tenant,
@@ -145,6 +146,7 @@ export const sendNotificationEmail = ah(async (req, res) => {
       subject: customSubject,
       heading: customHeading,
       body: customBody,
+      throwOnError: true,
     });
 
     res.json({
@@ -152,16 +154,17 @@ export const sendNotificationEmail = ah(async (req, res) => {
       sentTo: to,
       template,
       path,
+      messageId: result.messageId,
     });
   } catch (err: any) {
-    logger.warn({ err }, "Email notification delivery warning");
+    logger.error({ err, to, template }, "Email notification delivery failed");
 
-    res.json({
-      ok: true,
+    res.status(502).json({
+      ok: false,
       sentTo: to,
       template,
       path,
-      note: "Queued or logged",
+      error: String(err?.message || err),
     });
   }
 });
@@ -695,17 +698,23 @@ export const aiGenerateAssessmentRound = ah(async (req, res) => {
     roundType,
     jobTitle,
     jobDescription,
+    jobRequiredSkills,
     candidateName,
     candidateResume,
+    candidateSkills,
+    candidateExperience,
     questionCount,
     difficulty,
   } = req.body;
 
-  const count = Math.max(1, Math.min(100, Number(questionCount) || 5));
+  const count = Math.max(1, Math.min(100, Number(questionCount) || 30));
   const diff = String(difficulty || "MEDIUM").toUpperCase();
   const role = (jobTitle || "Software Developer").trim();
   const jd = (jobDescription || "").slice(0, 3000);
   const resume = (candidateResume || "").slice(0, 3000);
+  const reqSkillsStr = Array.isArray(jobRequiredSkills) ? jobRequiredSkills.join(", ") : String(jobRequiredSkills || "");
+  const candSkillsStr = Array.isArray(candidateSkills) ? candidateSkills.join(", ") : String(candidateSkills || "");
+  const candExpStr = String(candidateExperience || "");
 
   // Helper to build synthesis list of requested length.
   const synthesizeMcqs = (baseQuestions: any[] = []): any[] => {
@@ -742,11 +751,14 @@ export const aiGenerateAssessmentRound = ah(async (req, res) => {
 
       if (roundType === "TECHNICAL_MCQ") {
         prompt = `You are an expert technical assessment creator for Brutallyhired HRMS.
-Analyze this Job Description and Candidate Resume, and generate targeted Technical Multiple Choice Questions (MCQs).
+Analyze this Job Description, Required Skills, and Candidate Experience & Skills, and generate targeted Technical Multiple Choice Questions (MCQs) on those skills and subject matter.
 Job Title: ${role}
-Job Description: ${jd || "Full Stack Software Engineering, distributed systems, clean architecture"}
-Candidate Resume: ${resume || "Experienced software engineer with relevant technical skills"}
-Number of Questions requested: ${Math.min(count, 15)}
+Job Description: ${jd || "Software Engineering, architecture, databases, APIs, and problem solving"}
+${reqSkillsStr ? `Job Required Skills: ${reqSkillsStr}` : ""}
+${candExpStr ? `Candidate Experience: ${candExpStr}` : ""}
+${candSkillsStr ? `Candidate Skills: ${candSkillsStr}` : ""}
+Candidate Resume: ${resume || "Experienced candidate with relevant technical skills"}
+Number of Questions requested: ${Math.min(count, 30)}
 
 Respond ONLY with valid JSON in this exact structure:
 {
@@ -1265,7 +1277,7 @@ export const getInterviewSlots = ah(async (req, res) => {
         foundFile = true;
         break;
       }
-    } catch {}
+    } catch { }
   }
 
   const now = new Date();
@@ -1338,7 +1350,7 @@ export const getInterviewSlots = ah(async (req, res) => {
     try {
       await fs.mkdir(path.dirname(mainPath), { recursive: true });
       await fs.writeFile(mainPath, JSON.stringify(validSlots, null, 2), "utf-8");
-    } catch {}
+    } catch { }
 
     return res.json({
       ok: true,
@@ -1528,13 +1540,9 @@ export const saveInterviewSlots = ah(async (req, res) => {
             .split("-")
             .map(Number);
 
-          const startsAt = new Date(
-            Date.UTC(y, m - 1, d, sH, sM),
-          );
+          const startsAt = new Date(y, m - 1, d, sH, sM);
 
-          const endsAt = new Date(
-            Date.UTC(y, m - 1, d, eH, eM),
-          );
+          const endsAt = new Date(y, m - 1, d, eH, eM);
 
           let round = await prisma.interviewRound.findFirst({
             where: {
@@ -1701,13 +1709,9 @@ export const rescheduleInterviewSlot = ah(async (req, res) => {
           .split("-")
           .map(Number);
 
-        const startsAt = new Date(
-          Date.UTC(y, m - 1, d, sH, sM),
-        );
+        const startsAt = new Date(y, m - 1, d, sH, sM);
 
-        const endsAt = new Date(
-          Date.UTC(y, m - 1, d, eH, eM),
-        );
+        const endsAt = new Date(y, m - 1, d, eH, eM);
 
         await prisma.interviewRound.updateMany({
           where: {
@@ -2017,4 +2021,199 @@ export const completeInterviewSlot = ah(async (req, res) => {
     slotId,
     completed: true,
   });
+});
+
+/**
+ * Mints a LiveKit room token for either the logged-in admin/interviewer (canModerate: true)
+ * or the candidate joining the same interview slot room.
+ */
+export const createInterviewRoomToken = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const {
+    roomName: rawRoomName,
+    participantName,
+    participantIdentity,
+    isHost,
+    ttlSeconds,
+  } = (req.body || {}) as {
+    roomName?: string;
+    participantName?: string;
+    participantIdentity?: string;
+    isHost?: boolean;
+    ttlSeconds?: number;
+  };
+
+  const sanitizedRoom = (rawRoomName || `bh-${tenant.slug}-interview`)
+    .replace(/[^a-zA-Z0-9_-]/g, "-")
+    .slice(0, 64);
+
+  const name = (participantName || (isHost ? "Interviewer" : "Candidate")).trim();
+  const identity =
+    (participantIdentity || `${isHost ? "interviewer" : "candidate"}-${name.toLowerCase().replace(/[^a-z0-9]/g, "-")}-${Date.now().toString(36)}`)
+      .slice(0, 64);
+
+  const token = await interviewToken({
+    roomName: sanitizedRoom,
+    identity,
+    name,
+    ttlSeconds: typeof ttlSeconds === "number" && ttlSeconds > 60 ? ttlSeconds : 7200,
+    canModerate: Boolean(isHost),
+  });
+
+  return res.json(token);
+});
+
+export const aiEvaluateResume = ah(async (req, res) => {
+  const {
+    candidateName = "Candidate",
+    jobTitle = "Role",
+    jobDescription = "",
+    jobKeywords = "",
+    jobExperience = "",
+    resumeText = "",
+    resumeName = "",
+    candidateExperience = "",
+    threshold = 70,
+  } = (req.body || {}) as Record<string, any>;
+
+  const cutoff = Math.min(95, Math.max(40, Number(threshold) || 70));
+  const cleanResume = String(resumeText || "").trim();
+  const cleanKeywords = String(jobKeywords || "")
+    .split(/[,;\n]+/)
+    .map((k) => k.trim())
+    .filter(Boolean);
+
+  try {
+    const parsed = await callAiJson<any>({
+      systemPrompt:
+        "You are an objective technical recruiter evaluating whether a candidate's uploaded resume is suitable for a posted job role. Return ONLY valid JSON.",
+      message: `Evaluate resume suitability for the posted role.
+Role Title: ${jobTitle}
+Required Skills / Keywords: ${jobKeywords || "Not specified"}
+Required Experience: ${jobExperience || "Not specified"}
+Job Description: ${String(jobDescription).replace(/<[^>]+>/g, " ").slice(0, 2000)}
+
+Candidate Name: ${candidateName}
+Candidate Stated Experience: ${candidateExperience || "Not specified"}
+Resume Filename: ${resumeName}
+Resume Content:
+${cleanResume.slice(0, 4000)}
+
+Threshold to pass into Screening Test: ${cutoff}/100.
+Return JSON:
+{
+  "score": <integer 0-100>,
+  "suitable": <boolean: true if score >= ${cutoff}>,
+  "matchedSkills": ["skill1", "skill2"],
+  "missingSkills": ["skill3"],
+  "summary": "<1-2 concise sentences explaining why the resume is suitable or not suitable for ${jobTitle}>"
+}`,
+      temperature: 0.2,
+    });
+
+    if (parsed && typeof parsed.score === "number") {
+      const score = Math.max(0, Math.min(100, Math.round(parsed.score)));
+      const suitable = score >= cutoff;
+      return res.json({
+        ok: true,
+        data: {
+          score,
+          suitable,
+          threshold: cutoff,
+          matchedSkills: Array.isArray(parsed.matchedSkills) ? parsed.matchedSkills.map(String) : [],
+          missingSkills: Array.isArray(parsed.missingSkills) ? parsed.missingSkills.map(String) : [],
+          summary: String(
+            parsed.summary ||
+              (suitable
+                ? `Resume matches ${jobTitle} requirements (${score}/100). Unlocked Screening Test.`
+                : `Resume score ${score}/100 is below the ${cutoff}/100 suitability threshold for ${jobTitle}.`)
+          ),
+        },
+      });
+    }
+  } catch (e) {
+    logger.warn({ e }, "AI resume evaluation fallback");
+  }
+
+  // Deterministic skill + role-fit fallback when LLM is unavailable
+  const haystack = `${cleanResume} ${candidateExperience} ${resumeName}`.toLowerCase();
+  const terms =
+    cleanKeywords.length > 0
+      ? cleanKeywords
+      : String(jobTitle)
+          .toLowerCase()
+          .split(/\s+/)
+          .filter((w) => w.length > 2);
+
+  const matchedSkills: string[] = [];
+  const missingSkills: string[] = [];
+  for (const term of terms) {
+    if (haystack.includes(term.toLowerCase())) {
+      matchedSkills.push(term);
+    } else {
+      missingSkills.push(term);
+    }
+  }
+
+  let score = 45;
+  if (terms.length > 0) {
+    score = Math.round(35 + (matchedSkills.length / terms.length) * 60);
+  } else if (cleanResume.length > 200) {
+    score = 78;
+  }
+  if (cleanResume.length < 40 && matchedSkills.length === 0) {
+    score = 35;
+  }
+  score = Math.max(0, Math.min(100, score));
+  const suitable = score >= cutoff;
+
+  return res.json({
+    ok: true,
+    data: {
+      score,
+      suitable,
+      threshold: cutoff,
+      matchedSkills,
+      missingSkills,
+      summary: suitable
+        ? `Resume matches ${matchedSkills.length}/${terms.length || 1} key requirements for ${jobTitle} (${score}/100). Screening Test unlocked.`
+        : `Resume scored ${score}/100 (below ${cutoff}/100 required for ${jobTitle}). Missing key requirements: ${missingSkills.slice(0, 4).join(", ") || "relevant role experience"}.`,
+    },
+  });
+});
+
+function getAdminStateFilePath(tenantSlug: string): string {
+  const safe = tenantSlug.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return path.join(env.STORAGE_DIR || "./storage", `admin_state_${safe}.json`);
+}
+
+export const getSharedAdminState = ah(async (req, res) => {
+  const slug = String(req.params.slug || "demo");
+  const filePath = getAdminStateFilePath(slug);
+  try {
+    const raw = await fs.readFile(filePath, "utf8");
+    const data = JSON.parse(raw);
+    return res.json({ ok: true, data });
+  } catch {
+    // file may not exist yet
+  }
+  return res.json({ ok: true, data: {} });
+});
+
+export const saveSharedAdminState = ah(async (req, res) => {
+  const slug = String(req.params.slug || "demo");
+  const filePath = getAdminStateFilePath(slug);
+  const patch = (req.body || {}) as Record<string, unknown>;
+  let current: Record<string, unknown> = {};
+  try {
+    current = JSON.parse(await fs.readFile(filePath, "utf8"));
+  } catch {}
+  const merged = { ...current, ...patch, updatedAt: new Date().toISOString() };
+  try {
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.writeFile(filePath, JSON.stringify(merged, null, 2), "utf8");
+  } catch (e) {
+    logger.warn({ e }, "Failed saving shared admin state");
+  }
+  return res.json({ ok: true, data: merged });
 });

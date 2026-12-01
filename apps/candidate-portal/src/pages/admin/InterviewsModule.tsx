@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/feedback";
 import { Field, Input, Select } from "@/components/ui/form";
 import {
+  Bell,
   Calendar,
   Check,
   ChevronLeft,
@@ -21,6 +22,7 @@ import {
   getSavedAssessmentRounds,
   type AssessmentRoundItem,
 } from "./AssessmentRoundsStudio";
+import { AdminInterviewRoomModal, type AdminInterviewerInfo } from "./AdminInterviewRoomModal";
 
 export interface InterviewItem {
   id: string;
@@ -43,21 +45,36 @@ interface InterviewsModuleProps {
   applications: any[];
   onUpdateApplications?: (apps: any[]) => void;
   tenant: { slug: string; name: string };
+  currentAdmin?: AdminInterviewerInfo;
   onNavigateToOffer?: (candidateId: string) => void;
 }
 
 export function InterviewsModule({
   jobs,
   applications,
+  onUpdateApplications,
   tenant,
+  currentAdmin,
   onNavigateToOffer,
 }: InterviewsModuleProps) {
+  const activeInterviewer: AdminInterviewerInfo = useMemo(() => {
+    if (currentAdmin?.name) return currentAdmin;
+    const email = sessionStorage.getItem("admin_email") || "admin@brutallyhired.com";
+    const name = sessionStorage.getItem("admin_name") || (email === "admin@brutallyhired.com" ? "Tanuja HR" : email.split("@")[0] || "Interviewer");
+    const role = sessionStorage.getItem("admin_role") || "ADMIN";
+    return { name, email, role };
+  }, [currentAdmin]);
+
+  const [joiningInterview, setJoiningInterview] = useState<InterviewItem | null>(null);
   // 1. DYNAMIC ASSESSMENT ROUNDS FROM ASSESSMENT MODULE
   const assessmentRounds: AssessmentRoundItem[] = useMemo(() => {
     return getSavedAssessmentRounds();
   }, []);
 
   // 2. INTERVIEWS STATE (Persisted via existing bh_admin_interviews key)
+  const [ctcModalInterview, setCtcModalInterview] = useState<InterviewItem | null>(null);
+  const [ctcInput, setCtcInput] = useState<string>("1800000");
+
   const [interviews, setInterviews] = useState<InterviewItem[]>(() => {
     const saved = localStorage.getItem("bh_admin_interviews");
     if (saved) {
@@ -143,12 +160,18 @@ export function InterviewsModule({
     return counts;
   }, [interviews, assessmentRounds]);
 
-  // 4. FILTERED INTERVIEWS
+  // 4. FILTERED INTERVIEWS (Hide automated Round 1 assessments — show live call rounds only)
   const filteredInterviews = useMemo(() => {
     return interviews.filter((item) => {
+      const itemRoundNum = item.roundNumber || (item.roundName.includes("Round 1") ? 1 : item.roundName.includes("Round 2") ? 2 : item.roundName.includes("Round 3") ? 3 : 0);
+      const isAutoAssessment =
+        itemRoundNum === 1 ||
+        item.roundName.toLowerCase().includes("technical assessment") ||
+        item.roundName.toLowerCase().includes("mcq");
+      if (isAutoAssessment) return false;
+
       // Round Filter
       if (selectedRoundFilter !== "ALL") {
-        const itemRoundNum = item.roundNumber || (item.roundName.includes("Round 1") ? 1 : item.roundName.includes("Round 2") ? 2 : item.roundName.includes("Round 3") ? 3 : 0);
         if (itemRoundNum !== selectedRoundFilter) return false;
       }
 
@@ -200,6 +223,12 @@ export function InterviewsModule({
   const [scheduleStatus, setScheduleStatus] = useState<"PENDING" | "IN_PROGRESS" | "COMPLETED" | "SCHEDULED">("SCHEDULED");
   const [notice, setNotice] = useState("");
 
+  useEffect(() => {
+    if (!notice) return;
+    const isErr = /could not|error|invalid|please/i.test(notice);
+    window.dispatchEvent(new CustomEvent("bh_admin_toast", { detail: { message: notice, type: isErr ? "error" : "success" } }));
+  }, [notice]);
+
   const handleOpenScheduleModal = () => {
     const firstCandidate = applications[0];
     if (firstCandidate) {
@@ -235,7 +264,7 @@ export function InterviewsModule({
       candidateName: scheduleCandidateName.trim(),
       jobTitle: scheduleJobTitle.trim() || "Software Developer",
       scheduledAt: scheduleDateTime.trim() || "Upcoming",
-      interviewerName: scheduleInterviewer.trim() || "Technical Panel",
+      interviewerName: activeInterviewer.name,
       roundNumber: scheduleSelectedRoundNum,
       status: scheduleStatus,
       meetingUrl,
@@ -258,22 +287,140 @@ export function InterviewsModule({
     );
   };
 
+  const handleAdmitExam = (item: InterviewItem) => {
+    handleUpdateStatus(item.id, "IN_PROGRESS");
+    try {
+      const cid = item.candidateId || applications.find((a) => a.email === item.candidateEmail || a.candidateName === item.candidateName)?.id;
+      if (cid) localStorage.setItem(`bh_exam_admitted_${cid}`, "1");
+      const rawMap = localStorage.getItem("bh_exam_admitted_map");
+      const map = rawMap ? JSON.parse(rawMap) : {};
+      if (item.candidateEmail) map[item.candidateEmail.toLowerCase()] = true;
+      if (item.candidateName) map[item.candidateName.toLowerCase()] = true;
+      localStorage.setItem("bh_exam_admitted_map", JSON.stringify(map));
+
+      const rawApps = localStorage.getItem("bh_admin_applications");
+      if (rawApps) {
+        const apps = JSON.parse(rawApps);
+        if (Array.isArray(apps)) {
+          const updated = apps.map((a: any) =>
+            (cid && a.id === cid) || (item.candidateEmail && a.email === item.candidateEmail)
+              ? { ...a, examAdmitted: true }
+              : a
+          );
+          localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+        }
+      }
+      const rawNotifs = localStorage.getItem("bh_interview_lobby_notifications");
+      if (rawNotifs) {
+        const notifs = JSON.parse(rawNotifs);
+        if (Array.isArray(notifs)) {
+          const updatedNotifs = notifs.map((n: any) =>
+            (cid && n.candidateId === cid) ||
+            (item.candidateEmail && n.candidateEmail?.toLowerCase() === item.candidateEmail.toLowerCase()) ||
+            (item.candidateName && n.candidateName?.toLowerCase() === item.candidateName.toLowerCase())
+              ? { ...n, read: true, admitted: true }
+              : n
+          );
+          localStorage.setItem("bh_interview_lobby_notifications", JSON.stringify(updatedNotifs));
+        }
+      }
+      window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new CustomEvent("bh_application_updated", { detail: { appId: cid, examAdmitted: true } }));
+      window.dispatchEvent(new Event("bh_interview_notifications_updated"));
+    } catch {}
+  };
+
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [lobbyNotifs, setLobbyNotifs] = useState<
+    Array<{
+      id: string;
+      candidateId: string;
+      candidateName: string;
+      candidateEmail?: string;
+      jobTitle?: string;
+      roundLabel: string;
+      joinedAt: string;
+      read: boolean;
+      admitted?: boolean;
+    }>
+  >([]);
+
+  useEffect(() => {
+    const syncNotifs = () => {
+      try {
+        const raw = localStorage.getItem("bh_interview_lobby_notifications");
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) setLobbyNotifs(parsed);
+      } catch {}
+    };
+    syncNotifs();
+    window.addEventListener("storage", syncNotifs);
+    window.addEventListener("bh_interview_notifications_updated", syncNotifs);
+    const id = window.setInterval(syncNotifs, 2000);
+    return () => {
+      window.removeEventListener("storage", syncNotifs);
+      window.removeEventListener("bh_interview_notifications_updated", syncNotifs);
+      window.clearInterval(id);
+    };
+  }, []);
+
+  const unreadNotifCount = lobbyNotifs.filter((n) => !n.read).length;
+
+  const handleToggleNotifs = () => {
+    const nextOpen = !notifOpen;
+    setNotifOpen(nextOpen);
+    if (nextOpen && unreadNotifCount > 0) {
+      const marked = lobbyNotifs.map((n) => ({ ...n, read: true }));
+      setLobbyNotifs(marked);
+      try {
+        localStorage.setItem("bh_interview_lobby_notifications", JSON.stringify(marked));
+        window.dispatchEvent(new Event("bh_interview_notifications_updated"));
+      } catch {}
+    }
+  };
+
+  const handleAdmitFromNotif = (notif: (typeof lobbyNotifs)[number]) => {
+    try {
+      if (notif.candidateId) localStorage.setItem(`bh_exam_admitted_${notif.candidateId}`, "1");
+      const rawMap = localStorage.getItem("bh_exam_admitted_map");
+      const map = rawMap ? JSON.parse(rawMap) : {};
+      if (notif.candidateEmail) map[notif.candidateEmail.toLowerCase()] = true;
+      if (notif.candidateName) map[notif.candidateName.toLowerCase()] = true;
+      localStorage.setItem("bh_exam_admitted_map", JSON.stringify(map));
+
+      const updatedNotifs = lobbyNotifs.map((n) =>
+        n.id === notif.id ? { ...n, read: true, admitted: true } : n
+      );
+      setLobbyNotifs(updatedNotifs);
+      localStorage.setItem("bh_interview_lobby_notifications", JSON.stringify(updatedNotifs));
+
+      setInterviews((prev) =>
+        prev.map((it) =>
+          it.candidateId === notif.candidateId ||
+          (notif.candidateEmail && it.candidateEmail?.toLowerCase() === notif.candidateEmail.toLowerCase()) ||
+          it.candidateName.toLowerCase() === notif.candidateName.toLowerCase()
+            ? { ...it, status: "IN_PROGRESS", updatedOn: "Just now" }
+            : it
+        )
+      );
+      window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new CustomEvent("bh_application_updated", { detail: { appId: notif.candidateId, examAdmitted: true } }));
+      window.dispatchEvent(new Event("bh_interview_notifications_updated"));
+    } catch {}
+  };
+
   return (
     <div className="space-y-6">
-      {/* HEADER (LIKE BEFORE) */}
+      {!scheduleModalOpen && !ctcModalInterview ? (
+        <>
+      {/* CLEAN HEADER (notifications live in top command bar; candidates book their own slots) */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Technical Interviews & LiveKit RTC</h1>
-          <p className="text-sm text-ink-muted">
-            Configurable interview rounds, live WebRTC video rooms, panel evaluations, and stage progression.
+          <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Interviews</h1>
+          <p className="text-xs text-ink-muted mt-0.5">
+            Join the LiveKit room and record scorecards. Final-round completions unlock CTC &amp; Offer approval.
           </p>
         </div>
-        <Button
-          icon={<Plus size={18} />}
-          onClick={handleOpenScheduleModal}
-        >
-          Schedule New Interview
-        </Button>
       </div>
 
       {notice && (
@@ -285,279 +432,194 @@ export function InterviewsModule({
         </div>
       )}
 
-      {/* QUICK METRICS (LIKE BEFORE) */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Card className="flex items-center gap-4 p-5">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-brand">
-            <Video size={24} />
-          </span>
-          <div>
-            <span className="text-xs font-semibold text-ink-muted block uppercase tracking-wider">Scheduled Rounds</span>
-            <span className="font-display text-2xl font-bold text-ink">{interviews.length}</span>
-          </div>
-        </Card>
-        <Card className="flex items-center gap-4 p-5">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-700">
-            <Shield size={24} />
-          </span>
-          <div>
-            <span className="text-xs font-semibold text-ink-muted block uppercase tracking-wider">SFU Audio/Video Engine</span>
-            <span className="font-display text-base font-bold text-teal-800">LiveKit Cloud (Active)</span>
-          </div>
-        </Card>
-        <Card className="flex items-center gap-4 p-5">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
-            <Users size={24} />
-          </span>
-          <div>
-            <span className="text-xs font-semibold text-ink-muted block uppercase tracking-wider">Hiring Panels</span>
-            <span className="font-display text-base font-bold text-ink">Arun K. & Chandra S.</span>
-          </div>
-        </Card>
-      </div>
-
-      {/* FILTERS BAR (KEPT AS REQUESTED, ROUNDS DYNAMICALLY FROM ASSESSMENT MODULE, NO FINAL ROUND) */}
-      <Card className="p-3.5 bg-surface/90 border-line">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          {/* Filter by Round Status (Dynamic Pills from Assessment Studio) */}
-          <div className="space-y-1">
-            <span className="text-[11px] font-bold text-ink-muted block uppercase tracking-wider">
-              Filter by Round Status
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              {/* All Rounds */}
+      {/* SEGMENTED FILTER BAR (matching Screenshot 2) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-line bg-white p-1.5 shadow-xs">
+          {([
+            { id: "ALL", label: "Upcoming" },
+            { id: "SCHEDULED", label: "To schedule" },
+            { id: "PENDING", label: "Awaiting booking" },
+            { id: "IN_PROGRESS", label: "Outcome needed" },
+            { id: "COMPLETED", label: "Past" },
+          ] as const).map((tab) => {
+            const active = selectedStatusFilter === tab.id;
+            return (
               <button
+                key={tab.id}
                 type="button"
-                onClick={() => setSelectedRoundFilter("ALL")}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 border ${
-                  selectedRoundFilter === "ALL"
-                    ? "bg-blue-50 border-brand text-brand font-bold shadow-xs"
-                    : "bg-surface border-line/80 text-ink-2 hover:bg-canvas"
+                onClick={() => setSelectedStatusFilter(tab.id)}
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                  active
+                    ? "bg-[#0D1B17] text-white shadow-xs"
+                    : "text-ink-2 hover:text-ink hover:bg-canvas"
                 }`}
               >
-                <span>All Rounds</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    selectedRoundFilter === "ALL" ? "bg-brand text-white" : "bg-canvas text-ink-muted"
-                  }`}
-                >
-                  {roundCounts.ALL || 0}
-                </span>
+                {tab.label}
               </button>
+            );
+          })}
+        </div>
 
-              {/* Dynamic Assessment Rounds (Round 1, Round 2, Round 3...) */}
-              {assessmentRounds.map((round) => {
-                const isActive = selectedRoundFilter === round.roundNumber;
-                const count = roundCounts[round.roundNumber] || 0;
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-[210px]">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search candidate..."
+              className="h-9 w-full pl-8 pr-3 text-xs rounded-xl border border-line bg-white text-ink placeholder:text-ink-muted focus:outline-none focus:border-brand shadow-xs"
+            />
+          </div>
+          <select
+            value={selectedRoundFilter}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSelectedRoundFilter(val === "ALL" ? "ALL" : Number(val));
+            }}
+            className="h-9 text-xs font-medium rounded-xl border border-line bg-white px-3 text-ink focus:outline-none focus:border-brand shadow-xs"
+          >
+            <option value="ALL">All Rounds</option>
+            {assessmentRounds.map((round) => (
+              <option key={round.id} value={round.roundNumber}>
+                Round {round.roundNumber}: {round.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
 
-                return (
-                  <button
-                    key={round.id}
-                    type="button"
-                    onClick={() => setSelectedRoundFilter(round.roundNumber)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 border ${
-                      isActive
-                        ? "bg-blue-50 border-brand text-brand font-bold shadow-xs"
-                        : "bg-surface border-line/80 text-ink-2 hover:bg-canvas"
+      {/* CLEAN INTERVIEW CARDS LIST (matching Screenshot 2) */}
+      <div className="space-y-3">
+        {paginatedInterviews.length === 0 ? (
+          <Card className="p-10 text-center text-xs text-ink-muted">
+            No interviews found matching your filter criteria.
+          </Card>
+        ) : (
+          paginatedInterviews.map((int) => {
+            const status = int.status || "SCHEDULED";
+            const isCompleted = status === "COMPLETED";
+            const isInProgress = status === "IN_PROGRESS";
+            const isScheduled = status === "SCHEDULED";
+            const lobbyMatch = lobbyNotifs.find(
+              (n) =>
+                n.candidateName?.toLowerCase() === int.candidateName?.toLowerCase() &&
+                !n.admitted
+            );
+
+            return (
+              <Card
+                key={int.id}
+                className={`card-hover p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between ${
+                  lobbyMatch ? "border-emerald-300 bg-emerald-50/30" : ""
+                }`}
+              >
+                {/* Left: Round Badge + Candidate + Round & Job */}
+                <div className="flex items-center gap-4 min-w-0">
+                  <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-canvas border border-line text-center">
+                    <span className="text-[9px] font-bold uppercase text-ink-muted leading-none">
+                      RND
+                    </span>
+                    <span className="text-sm font-extrabold text-ink leading-tight mt-0.5">
+                      {int.roundNumber || 3}
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-sm text-ink truncate">{int.candidateName}</span>
+                      <span className="text-[11px] text-ink-muted">• {int.interviewerName}</span>
+                      {lobbyMatch && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                          Candidate Joined (Waiting)
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-ink-muted truncate mt-0.5">
+                      {int.roundName} • {int.jobTitle}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Right: Time + Status Pill + Actions */}
+                <div className="flex flex-wrap items-center gap-2.5 lg:justify-end">
+                  <span className="text-xs font-medium text-ink mr-1">{int.scheduledAt}</span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      isCompleted
+                        ? "bg-emerald-50 text-emerald-700"
+                        : isInProgress
+                        ? "bg-amber-50 text-amber-800"
+                        : isScheduled
+                        ? "bg-indigo-50 text-indigo-700"
+                        : "bg-slate-100 text-slate-700"
                     }`}
                   >
-                    <span>Round {round.roundNumber}</span>
-                    <span
-                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                        isActive ? "bg-brand text-white" : "bg-canvas text-ink-muted"
-                      }`}
-                    >
-                      {count}
-                    </span>
+                    {isCompleted ? "Completed" : isInProgress ? "In Progress" : isScheduled ? "Scheduled" : status}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (lobbyMatch) {
+                        handleAdmitFromNotif(lobbyMatch);
+                      } else if (!isInProgress && !isCompleted) {
+                        handleAdmitExam(int);
+                      }
+                      const params = new URLSearchParams({
+                        tenant: tenant.slug,
+                        roomName: `bh-int-${int.id}`,
+                        candidateId: int.candidateId || "",
+                        candidateName: int.candidateName,
+                        candidateEmail: int.candidateEmail || "",
+                        jobTitle: int.jobTitle || "",
+                        roundName: int.roundName || "Live Interview",
+                        scheduledTimeLabel: int.scheduledAt || "",
+                        interviewerName: activeInterviewer.name,
+                        interviewerEmail: activeInterviewer.email,
+                      });
+                      window.open(`/admin/interview-room?${params.toString()}`, "_blank", "noopener,noreferrer");
+                      setInterviews((prev) =>
+                        prev.map((item) =>
+                          item.id === int.id
+                            ? {
+                                ...item,
+                                status: "IN_PROGRESS",
+                                interviewerName: activeInterviewer.name,
+                                updatedOn: "In live call now",
+                              }
+                            : item
+                        )
+                      );
+                    }}
+                    className="rounded-lg bg-brand hover:opacity-90 text-white text-[11px] font-bold px-3.5 py-1.5 transition-all inline-flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap"
+                    title={`Admit & Join Call as ${activeInterviewer.name}`}
+                  >
+                    <Video size={12} />
+                    <span>{isInProgress ? "Join Call" : "Admit & Join"}</span>
                   </button>
-                );
-              })}
-            </div>
-          </div>
 
-          {/* Right Side: Assessment Round Dropdown, Status Dropdown, Search Input */}
-          <div className="flex flex-wrap items-end gap-2.5">
-            {/* Assessment Round Dropdown */}
-            <div className="space-y-1 min-w-[170px]">
-              <label className="text-[11px] font-bold text-ink-muted block uppercase tracking-wider">
-                Assessment Round
-              </label>
-              <select
-                value={selectedRoundFilter}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSelectedRoundFilter(val === "ALL" ? "ALL" : Number(val));
-                }}
-                className="w-full text-xs font-medium rounded-xl border border-line bg-surface px-3 py-1.5 text-ink focus:outline-none focus:border-brand shadow-xs"
-              >
-                <option value="ALL">All Rounds</option>
-                {assessmentRounds.map((round) => (
-                  <option key={round.id} value={round.roundNumber}>
-                    Round {round.roundNumber}: {round.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Assessment Status Dropdown */}
-            <div className="space-y-1 min-w-[140px]">
-              <label className="text-[11px] font-bold text-ink-muted block uppercase tracking-wider">
-                Assessment Status
-              </label>
-              <select
-                value={selectedStatusFilter}
-                onChange={(e) => setSelectedStatusFilter(e.target.value)}
-                className="w-full text-xs font-medium rounded-xl border border-line bg-surface px-3 py-1.5 text-ink focus:outline-none focus:border-brand shadow-xs"
-              >
-                <option value="ALL">All Status</option>
-                <option value="PENDING">Pending</option>
-                <option value="IN_PROGRESS">In Progress</option>
-                <option value="COMPLETED">Completed</option>
-                <option value="SCHEDULED">Scheduled</option>
-              </select>
-            </div>
-
-            {/* Candidate Search Box */}
-            <div className="space-y-1 min-w-[190px]">
-              <label className="text-[11px] font-bold text-ink-muted block uppercase tracking-wider">
-                Search
-              </label>
-              <div className="relative">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search candidate..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-line bg-surface text-ink placeholder:text-ink-muted focus:outline-none focus:border-brand shadow-xs"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      </Card>
-
-      {/* SCHEDULED INTERVIEWS TABLE (EXACT TABLE LAYOUT & STYLING LIKE BEFORE) */}
-      <Card className="space-y-4">
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-line text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              <th className="pb-3 pl-4">Candidate & Job</th>
-              <th className="pb-3">Round Details</th>
-              <th className="pb-3">Scheduled Time</th>
-              <th className="pb-3">Panelists</th>
-              <th className="pb-3 pr-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line/60">
-            {paginatedInterviews.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="py-12 text-center text-xs text-ink-muted">
-                  No interviews found matching your filter criteria.
-                </td>
-              </tr>
-            ) : (
-              paginatedInterviews.map((int) => {
-                const status = int.status || "SCHEDULED";
-                const isCompleted = status === "COMPLETED";
-                const isInProgress = status === "IN_PROGRESS";
-                const isScheduled = status === "SCHEDULED";
-
-                return (
-                  <tr key={int.id} className="hover:bg-canvas/50 transition-colors">
-                    {/* Candidate & Job */}
-                    <td className="py-3.5 pl-4 flex items-center gap-3">
-                      <Avatar name={int.candidateName} size={34} />
-                      <div>
-                        <span className="font-bold text-xs text-ink block">{int.candidateName}</span>
-                        <span className="text-[11px] text-ink-muted">{int.jobTitle}</span>
-                      </div>
-                    </td>
-
-                    {/* Round Details */}
-                    <td className="py-3.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-xs text-ink block">{int.roundName}</span>
-                        {/* Status badge pill */}
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            isCompleted
-                              ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                              : isInProgress
-                              ? "bg-blue-50 text-blue-800 border border-blue-200"
-                              : isScheduled
-                              ? "bg-purple-50 text-purple-800 border border-purple-200"
-                              : "bg-amber-50 text-amber-800 border border-amber-200"
-                          }`}
-                        >
-                          {status}
-                        </span>
-                      </div>
-                      <span className="text-[11px] text-ink-muted block mt-0.5">
-                        {int.roundName.toLowerCase().includes("manager") || int.roundNumber === 3
-                          ? "LiveKit Video & Audio Enabled"
-                          : "Proctored Assessment & Automated Evaluation"}
-                      </span>
-                    </td>
-
-                    {/* Scheduled Time */}
-                    <td className="py-3.5 text-xs font-medium text-brand">
-                      {int.scheduledAt}
-                    </td>
-
-                    {/* Panelists */}
-                    <td className="py-3.5 text-xs text-ink-2">
-                      <div>{int.interviewerName}</div>
-                      {/* Quick status dropdown */}
-                      <select
-                        value={status}
-                        onChange={(e) =>
-                          handleUpdateStatus(
-                            int.id,
-                            e.target.value as "PENDING" | "IN_PROGRESS" | "COMPLETED" | "SCHEDULED"
-                          )
-                        }
-                        className="mt-1 text-[10px] font-medium rounded border border-line bg-surface px-1.5 py-0.5 text-ink-muted hover:border-brand cursor-pointer"
+                  {((int.roundNumber || 1) >= 3 ||
+                    int.roundName.toLowerCase().includes("round 3") ||
+                    int.roundName.toLowerCase().includes("manager") ||
+                    int.roundName.toLowerCase().includes("hr")) &&
+                    isCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCtcInput("1800000");
+                          setCtcModalInterview(int);
+                        }}
+                        className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-xs"
                       >
-                        <option value="SCHEDULED">Scheduled</option>
-                        <option value="IN_PROGRESS">In Progress</option>
-                        <option value="COMPLETED">Completed</option>
-                        <option value="PENDING">Pending</option>
-                      </select>
-                    </td>
-
-                    {/* Actions */}
-                    <td className="py-3.5 pr-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        {/* Direct Video Call / Join link */}
-                        <Link
-                          to={int.meetingUrl || `/${tenant.slug}/applications/app-101/interviews/round-1/join`}
-                          target="_blank"
-                          className="rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-bold px-3 py-1.5 transition-colors no-underline inline-flex items-center gap-1 shadow-xs"
-                        >
-                          <span>Join Video Call</span> ↗
-                        </Link>
-
-                        {/* Pass -> Issue Offer */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (onNavigateToOffer) {
-                              onNavigateToOffer(int.candidateName);
-                            }
-                          }}
-                          className="rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-xs font-bold px-2.5 py-1.5 transition-colors"
-                        >
-                          Pass → Issue Offer
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                        Set CTC &amp; Generate Offer
+                      </button>
+                    )}
+                </div>
+              </Card>
+            );
+          })
+        )}
 
         {/* PAGINATION (AFTER 10 RECORDS) */}
         {totalRecords > PAGE_SIZE && (
@@ -613,15 +675,26 @@ export function InterviewsModule({
             </div>
           </div>
         )}
-      </Card>
-
-      {/* SCHEDULE INTERVIEW MODAL (USES DYNAMIC ROUNDS FROM ASSESSMENT MODULE) */}
-      <Modal
-        open={scheduleModalOpen}
-        onClose={() => setScheduleModalOpen(false)}
-        title="Schedule Interview Round"
-        subtitle="Schedule a candidate for an assessment round configured in Assessment Studio."
-      >
+      </div>
+        </>
+      ) : scheduleModalOpen ? (
+        <div className="space-y-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => setScheduleModalOpen(false)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-ink transition-colors cursor-pointer"
+              >
+                <span>&larr; Back to Interviews</span>
+              </button>
+              <h1 className="text-2xl font-bold tracking-tight text-ink">Schedule Interview Round</h1>
+              <p className="text-xs text-ink-muted">
+                Schedule a candidate for an assessment round configured in Assessment Studio.
+              </p>
+            </div>
+          </div>
+          <Card className="max-w-2xl p-6 border-line">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -664,13 +737,11 @@ export function InterviewsModule({
             </select>
           </Field>
 
-          {/* Interviewer */}
-          <Field label="Interview Panelist / Lead">
-            <Input
-              value={scheduleInterviewer}
-              onChange={(e) => setScheduleInterviewer(e.target.value)}
-              placeholder="e.g. Arun K. (Principal Architect)"
-            />
+          {/* Logged-in Interviewer (Auto-detected, No Dropdown) */}
+          <Field label="Conducted By (Logged-in Interviewer)">
+            <div className="rounded-xl border border-line bg-canvas/40 px-3 py-2 text-xs font-semibold text-ink">
+              {activeInterviewer.name} ({activeInterviewer.email})
+            </div>
           </Field>
 
           {/* Scheduled Date & Time */}
@@ -705,7 +776,169 @@ export function InterviewsModule({
             <Button type="submit">Schedule Round</Button>
           </div>
         </form>
-      </Modal>
+          </Card>
+        </div>
+      ) : (
+        /* FINAL ROUND CTC & AUTO OFFER GENERATION PAGE */
+        ctcModalInterview && (() => {
+        const numericCtc = Math.max(100000, Number(String(ctcInput).replace(/[^0-9]/g, "")) || 0);
+        const basicAnnual = Math.round(numericCtc * 0.4);
+        const hraAnnual = Math.round(numericCtc * 0.2);
+        const employerPfAnnual = Math.round(basicAnnual * 0.12);
+        const gratuityAnnual = Math.round(basicAnnual * 0.0481);
+        const grossAnnual = Math.max(0, numericCtc - employerPfAnnual - gratuityAnnual);
+        const specialAllowanceAnnual = Math.max(0, grossAnnual - basicAnnual - hraAnnual);
+        const employeePfAnnual = Math.round(basicAnnual * 0.12);
+        const professionalTaxAnnual = 2400;
+        const estimatedTdsAnnual = numericCtc > 1200000 ? Math.round((numericCtc - 1200000) * 0.15) : 0;
+        const totalDeductionsAnnual = employeePfAnnual + professionalTaxAnnual + estimatedTdsAnnual;
+        const netAnnual = Math.max(0, grossAnnual - totalDeductionsAnnual);
+        const netMonthly = Math.round(netAnnual / 12);
+        const fmt = (n: number) => n.toLocaleString("en-IN");
+
+        return (
+          <div className="space-y-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setCtcModalInterview(null)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-ink transition-colors cursor-pointer"
+                >
+                  <span>&larr; Back to Interviews</span>
+                </button>
+                <h1 className="text-2xl font-bold tracking-tight text-ink">
+                  Set Final CTC — {ctcModalInterview.candidateName}
+                </h1>
+                <p className="text-xs text-ink-muted">
+                  {ctcModalInterview.jobTitle} • Automatically calculates Gross/Net &amp; creates Offer Letter for HR approval
+                </p>
+              </div>
+            </div>
+            <Card className="max-w-2xl p-6 border-line">
+            <div className="space-y-4">
+              <Field label="Annual CTC (INR ₹)">
+                <Input
+                  type="text"
+                  value={ctcInput}
+                  onChange={(e) => setCtcInput(e.target.value)}
+                  placeholder="e.g. 1800000"
+                />
+              </Field>
+
+              <div className="rounded-xl border border-line bg-canvas/50 p-4 space-y-2 text-xs">
+                <div className="flex justify-between font-bold text-ink border-b border-line pb-1.5">
+                  <span>Salary Component</span>
+                  <span>Annual (₹)</span>
+                </div>
+                <div className="flex justify-between text-ink-2">
+                  <span>Basic Salary (40%)</span>
+                  <span className="tabular-nums font-semibold">₹ {fmt(basicAnnual)}</span>
+                </div>
+                <div className="flex justify-between text-ink-2">
+                  <span>House Rent Allowance (HRA 20%)</span>
+                  <span className="tabular-nums font-semibold">₹ {fmt(hraAnnual)}</span>
+                </div>
+                <div className="flex justify-between text-ink-2">
+                  <span>Special Allowance</span>
+                  <span className="tabular-nums font-semibold">₹ {fmt(specialAllowanceAnnual)}</span>
+                </div>
+                <div className="flex justify-between font-bold text-ink border-t border-line pt-1.5">
+                  <span>Gross Annual Salary</span>
+                  <span className="tabular-nums">₹ {fmt(grossAnnual)}</span>
+                </div>
+                <div className="flex justify-between text-rose-700">
+                  <span>Employee PF + Prof. Tax + Est. TDS</span>
+                  <span className="tabular-nums">- ₹ {fmt(totalDeductionsAnnual)}</span>
+                </div>
+                <div className="flex justify-between text-emerald-800 font-extrabold text-sm border-t border-line pt-2">
+                  <span>Net Annual Take-Home (Monthly: ₹ {fmt(netMonthly)})</span>
+                  <span className="tabular-nums">₹ {fmt(netAnnual)}</span>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="ghost" onClick={() => setCtcModalInterview(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    const formattedCtc = fmt(numericCtc);
+                    const matchedApp = applications.find(
+                      (a) =>
+                        a.id === ctcModalInterview.candidateId ||
+                        a.candidateName === ctcModalInterview.candidateName ||
+                        (ctcModalInterview.candidateEmail && a.email === ctcModalInterview.candidateEmail)
+                    );
+                    const candId = matchedApp?.id || ctcModalInterview.candidateId || `cand-${Date.now()}`;
+                    const updatedApps = applications.map((a) =>
+                      a.id === candId ? { ...a, finalCtc: formattedCtc } : a
+                    );
+                    onUpdateApplications?.(updatedApps);
+                    localStorage.setItem("bh_admin_applications", JSON.stringify(updatedApps));
+                    sessionStorage.setItem("bh_open_offer_candidate_id", candId);
+                    sessionStorage.setItem("bh_open_offer_ctc", formattedCtc);
+                    setCtcModalInterview(null);
+                    if (onNavigateToOffer) {
+                      onNavigateToOffer(candId);
+                    }
+                  }}
+                >
+                  Create Offer for Approval →
+                </Button>
+              </div>
+            </div>
+            </Card>
+          </div>
+        );
+      })()
+      )}
+
+      {joiningInterview && (
+        <AdminInterviewRoomModal
+          open={Boolean(joiningInterview)}
+          onClose={() => setJoiningInterview(null)}
+          tenantSlug={tenant.slug}
+          roomName={`bh-int-${joiningInterview.id}`}
+          candidateName={joiningInterview.candidateName}
+          candidateEmail={joiningInterview.candidateEmail}
+          jobTitle={joiningInterview.jobTitle}
+          roundName={joiningInterview.roundName}
+          scheduledTimeLabel={joiningInterview.scheduledAt}
+          interviewer={activeInterviewer}
+          onJoinStarted={(interviewer) => {
+            setInterviews((prev) =>
+              prev.map((item) =>
+                item.id === joiningInterview.id
+                  ? {
+                      ...item,
+                      status: "IN_PROGRESS",
+                      interviewerName: interviewer.name,
+                      updatedOn: "In live call now",
+                    }
+                  : item
+              )
+            );
+          }}
+          onMarkCompleted={(interviewer) => {
+            setInterviews((prev) =>
+              prev.map((item) =>
+                item.id === joiningInterview.id
+                  ? {
+                      ...item,
+                      status: "COMPLETED",
+                      interviewerName: interviewer.name,
+                      updatedOn: "Completed just now",
+                    }
+                  : item
+              )
+            );
+            setNotice(`✓ Interview with ${joiningInterview.candidateName} completed by ${interviewer.name}.`);
+            setTimeout(() => setNotice(""), 3500);
+          }}
+        />
+      )}
     </div>
   );
 }

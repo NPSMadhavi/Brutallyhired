@@ -33,6 +33,20 @@ export default defineConfig(({ mode }) => {
             });
           },
         },
+        "/proctor-lab": {
+          target: apiTarget,
+          changeOrigin: true,
+          secure: false,
+          rewrite: (p) => p.replace(/^\/proctor-lab/, "/api/lab"),
+          configure: (proxy) => {
+            proxy.on("error", (_err, _req, res) => {
+              if (res && "writeHead" in res && !res.headersSent) {
+                res.writeHead(503, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({ error: "Brutallyhired Proctoring AI service unavailable" }));
+              }
+            });
+          },
+        },
         "/auth/oidc": {
           target: apiTarget,
           changeOrigin: true,

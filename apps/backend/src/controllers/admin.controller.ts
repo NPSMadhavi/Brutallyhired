@@ -28,6 +28,7 @@ import { scoreApplication } from "../services/scoring.service.js";
 import { advanceTo, changeStage } from "../services/stage.service.js";
 import { invalidateTenant } from "../services/tenant.service.js";
 import { randomToken } from "../utils/crypto.js";
+import { formatInTimeZone } from "../utils/time.js";
 import { ah, conflict, notFound, parse } from "../utils/errors.js";
 import { tenantOf, userOf } from "../utils/request.js";
 import { addMs, minutes } from "../utils/time.js";
@@ -251,7 +252,7 @@ export const inviteToAssessment = ah(async (req, res) => {
     applicationId: app.id,
     type: "assessment_invited",
     data: { inviteId: invite.id, title: template.title, dueAt },
-    email: { vars: { assessmentTitle: template.title, dueAt: new Date(dueAt).toUTCString(), durationMinutes: template.durationMinutes } },
+    email: { vars: { assessmentTitle: template.title, dueAt: formatInTimeZone(new Date(dueAt), tenantOf(req).timezone), durationMinutes: template.durationMinutes } },
     path: `/${tenantOf(req).slug}/applications/${app.id}/assessments/${invite.id}`,
   });
   res.status(201).json(invite);
@@ -405,7 +406,7 @@ export const approveAndSendAssessment = ah(async (req, res) => {
     email: {
       vars: {
         assessmentTitle: templateTitle,
-        dueAt: dueAt.toUTCString(),
+        dueAt: formatInTimeZone(dueAt, tenant.timezone),
         durationMinutes,
         examUrl,
       },
@@ -519,7 +520,7 @@ export const upsertOffer = ah(async (req, res) => {
       applicationId: app.id,
       type: "offer_sent",
       data: { respondBy },
-      email: { vars: { respondBy: new Date(respondBy).toUTCString() } },
+      email: { vars: { respondBy: formatInTimeZone(new Date(respondBy), tenantOf(req).timezone) } },
       path: `/${tenantOf(req).slug}/applications/${app.id}/offer`,
     });
   }

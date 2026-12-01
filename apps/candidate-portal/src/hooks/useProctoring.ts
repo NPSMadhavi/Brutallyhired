@@ -44,18 +44,21 @@ export function useProctoring(slug: string) {
     await sendProctoringEvents(slug, attemptId.current, batch).catch(() => queue.current.unshift(...batch));
   }, [slug]);
 
-  /** Ask for camera, microphone and full-screen sharing. Used by the pre-check and again before starting. */
-  const acquire = useCallback(async () => {
+  const acquireCamera = useCallback(async () => {
     try {
       const cam = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 }, audio: true });
       streams.current.camera = cam;
       setCamera(cam);
       setChecks((c) => ({ ...c, camera: "ok" }));
+      return cam;
     } catch {
       setChecks((c) => ({ ...c, camera: "fail" }));
       log("camera_denied");
-      return false;
+      return null;
     }
+  }, [log]);
+
+  const acquireScreen = useCallback(async () => {
     try {
       const scr = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: "monitor" } as MediaTrackConstraints, audio: false });
       streams.current.screen = scr;
@@ -71,6 +74,13 @@ export function useProctoring(slug: string) {
       return false;
     }
   }, [log]);
+
+  /** Ask for camera, microphone and full-screen sharing. Used by the pre-check and again before starting. */
+  const acquire = useCallback(async () => {
+    const cam = await acquireCamera();
+    if (!cam) return false;
+    return await acquireScreen();
+  }, [acquireCamera, acquireScreen]);
 
   const record = useCallback(
     (kind: Kind, stream: MediaStream) => {
@@ -146,5 +156,5 @@ export function useProctoring(slug: string) {
     [],
   );
 
-  return { camera, checks, screenWarning, acquire, start, stop };
+  return { camera, checks, screenWarning, acquire, acquireCamera, acquireScreen, start, stop };
 }

@@ -6,6 +6,8 @@ import { InlineError, Notice, PageLoader } from "@/components/ui/feedback";
 import { Checkbox } from "@/components/ui/form";
 import { Alert, Check, ChevronLeft, Globe, Monitor, Video, Wifi } from "@/components/ui/icons";
 import { proctoringSupported, useProctoring, type CheckState } from "@/hooks/useProctoring";
+import { useProctoringLab } from "@/hooks/useProctoringLab";
+import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import { sendEmailNotification } from "@/lib/emailService";
 import { useFormat } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
@@ -15,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 import { getSavedAssessmentRounds } from "../admin/AssessmentRoundsStudio";
+import { getScreeningCutoffThreshold } from "../admin/BrutallyScoreModule";
 import { AssessmentRunner } from "./AssessmentRunner";
 import { Round2ProjectWorkspace, type Round2ProjectDto } from "./Round2ProjectWorkspace";
 
@@ -96,6 +99,10 @@ export function AssessmentPage() {
   const q = useAssessment(tenant.slug, inviteId);
   const start = useStartAttempt(tenant.slug, inviteId);
   const proctor = useProctoring(tenant.slug);
+  const precheckLab = useProctoringLab({
+    roundLabel: isRound2 ? "Round 2 (Coding)" : "Round 1 (MCQ)",
+    candidateName: candidateApp?.candidateName || "Candidate",
+  });
   const [attempt, setAttempt] = useState<AttemptDto | null>(null);
   const [round2Project, setRound2Project] = useState<Round2ProjectDto | null>(null);
   const [round2Started, setRound2Started] = useState(false);
@@ -105,12 +112,114 @@ export function AssessmentPage() {
   const [agreed, setAgreed] = useState(false);
   const [done, setDone] = useState(false);
   const [systemVerified, setSystemVerified] = useState(false);
+  const [adminAdmitted, setAdminAdmitted] = useState(false);
+
+  useEffect(() => {
+    const checkAdmitted = () => {
+      const cid = candidateApp?.id || appId;
+      try {
+        if (localStorage.getItem(`bh_exam_admitted_${cid}`) === "1" || candidateApp?.examAdmitted) {
+          setAdminAdmitted(true);
+          return;
+        }
+        const rawMap = localStorage.getItem("bh_exam_admitted_map");
+        if (rawMap) {
+          const map = JSON.parse(rawMap);
+          const emailKey = (candidateApp?.email || "").toLowerCase();
+          const nameKey = (candidateApp?.candidateName || "").toLowerCase();
+          if ((emailKey && map[emailKey]) || (nameKey && map[nameKey])) {
+            setAdminAdmitted(true);
+            return;
+          }
+        }
+        const rawInts = localStorage.getItem("bh_admin_interviews");
+        if (rawInts) {
+          const parsed = JSON.parse(rawInts);
+          if (Array.isArray(parsed)) {
+            const match = parsed.find(
+              (it: any) =>
+                it.status === "IN_PROGRESS" &&
+                (it.candidateId === cid ||
+                  (candidateApp?.email && it.candidateEmail?.toLowerCase() === candidateApp.email.toLowerCase()) ||
+                  (candidateApp?.candidateName && it.candidateName?.toLowerCase() === candidateApp.candidateName.toLowerCase()))
+            );
+            if (match) {
+              setAdminAdmitted(true);
+              return;
+            }
+          }
+        }
+      } catch {}
+      setAdminAdmitted(false);
+    };
+    checkAdmitted();
+    window.addEventListener("storage", checkAdmitted);
+    window.addEventListener("bh_application_updated", checkAdmitted);
+    const id = window.setInterval(checkAdmitted, 2000);
+    return () => {
+      window.removeEventListener("storage", checkAdmitted);
+      window.removeEventListener("bh_application_updated", checkAdmitted);
+      window.clearInterval(id);
+    };
+  }, [appId, candidateApp]);
+
+  useEffect(() => {
+    const cid = candidateApp?.id || appId;
+    let terminated = false;
+    try {
+      if (localStorage.getItem(`bh_assessment_disqualified_${cid}`) === "1") terminated = true;
+      const saved = localStorage.getItem(`bh_proctoring_reports_${cid}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length >= 5) terminated = true;
+      }
+      if (candidateApp?.assessmentTerminated || candidateApp?.stage === "REJECTED") terminated = true;
+    } catch {}
+    if (adminAdmitted || terminated) return;
+    const roundLabel = isRound2 ? "Round 2: Live Coding" : "Round 1: Technical MCQ";
+    try {
+      const raw = localStorage.getItem("bh_interview_lobby_notifications");
+      const list = raw ? JSON.parse(raw) : [];
+      const arr = Array.isArray(list) ? list : [];
+      const exists = arr.some((n: any) => n.candidateId === cid && n.roundLabel === roundLabel && !n.admitted);
+      if (!exists) {
+        const next = [
+          {
+            id: `lobby-${cid}-${Date.now()}`,
+            candidateId: cid,
+            candidateName: candidateApp?.candidateName || "Candidate",
+            candidateEmail: candidateApp?.email || "",
+            jobTitle: candidateApp?.jobTitle || "Assessment",
+            roundLabel,
+            joinedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            read: false,
+            admitted: false,
+          },
+          ...arr.slice(0, 29),
+        ];
+        localStorage.setItem("bh_interview_lobby_notifications", JSON.stringify(next));
+        window.dispatchEvent(new Event("storage"));
+        window.dispatchEvent(new Event("bh_interview_notifications_updated"));
+      }
+    } catch {}
+  }, [adminAdmitted, appId, candidateApp, isRound2]);
   const [portMonitorStatus, setPortMonitorStatus] = useState<{
     connected: boolean;
     devicesCount: number;
     displaysCount: number;
     power: string;
-  }>({ connected: false, devicesCount: 0, displaysCount: 0, power: "Unknown" });
+    powerDataCapable: boolean;
+    portsClear: boolean;
+    externalDataPorts: Array<{ category: string; label: string }>;
+  }>({
+    connected: false,
+    devicesCount: 0,
+    displaysCount: 0,
+    power: "Unknown",
+    powerDataCapable: false,
+    portsClear: true,
+    externalDataPorts: [],
+  });
   const [assessmentMode, setAssessmentMode] = useState<"STANDARD" | "HIGHER_ASSURANCE">("HIGHER_ASSURANCE");
   const video = useRef<HTMLVideoElement>(null);
   const [online, setOnline] = useState(navigator.onLine);
@@ -146,20 +255,38 @@ export function AssessmentPage() {
   }, [appId, isRound2, tenant.slug]);
 
   useEffect(() => {
-    // Check local port & hardware monitor service on port 4899
-    fetch("http://127.0.0.1:4899/status")
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.status === "ONLINE") {
+    let active = true;
+    const pollPorts = () => {
+      fetch("http://127.0.0.1:4899/status")
+        .then((r) => r.json())
+        .then((data) => {
+          if (!active || data?.status !== "ONLINE") return;
+          const externalPorts: Array<{ category: string; label: string }> = Array.isArray(data.externalDataPorts)
+            ? data.externalDataPorts
+            : [
+                ...((data.usb?.devices || []).map((d: any) => ({ category: "USB", label: d.label || "USB Device" }))),
+                ...((data.displays?.externalDisplays || []).map((d: any) => ({ category: "DISPLAY", label: `External Display (${d.type || "Monitor"})` }))),
+                ...(data.power?.dataCapable ? [{ category: "POWER_USBC", label: "USB Type-C Power Cable (Data-Capable)" }] : []),
+              ];
+          const portsClear = typeof data.portsClear === "boolean" ? data.portsClear : externalPorts.length === 0;
           setPortMonitorStatus({
             connected: true,
             devicesCount: data.usb?.count || 0,
             displaysCount: data.displays?.count || 0,
             power: data.power?.label || "AC Power",
+            powerDataCapable: Boolean(data.power?.dataCapable),
+            portsClear,
+            externalDataPorts: externalPorts,
           });
-        }
-      })
-      .catch(() => undefined);
+        })
+        .catch(() => undefined);
+    };
+    pollPorts();
+    const timer = window.setInterval(pollPorts, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -232,6 +359,8 @@ export function AssessmentPage() {
   const handleExamDone = async (result?: { autoScore?: number; disqualified?: boolean }) => {
     const computedScore = typeof result?.autoScore === "number" ? result.autoScore : undefined;
     if (computedScore !== undefined) setFinalScore(computedScore);
+    const requiredThreshold = getScreeningCutoffThreshold(candidateApp?.jobId);
+    const passedRound1Auto = !isRound2 && !result?.disqualified && (computedScore ?? 85) >= requiredThreshold;
     setDone(true);
     try {
       const rawApps = localStorage.getItem("bh_admin_applications");
@@ -256,11 +385,17 @@ export function AssessmentPage() {
               }
               return {
                 ...a,
-                stage: result?.disqualified ? "REJECTED" : "TEST_SUBMITTED",
+                stage: result?.disqualified ? "REJECTED" : passedRound1Auto ? "INTERVIEW" : "TEST_SUBMITTED",
                 round1Submitted: true,
+                round1Passed: passedRound1Auto,
+                round1Selected: passedRound1Auto,
+                round2Unlocked: passedRound1Auto,
+                round2SlotsSent: passedRound1Auto,
                 testSubmittedAt: new Date().toISOString(),
                 score: computedScore !== undefined ? computedScore : a.score,
-                notes: "Round 1 Assessment submitted by candidate. Ready for HR review.",
+                notes: passedRound1Auto
+                  ? `Round 1 AI Evaluated (${computedScore ?? 85}/100 >= ${requiredThreshold}) — Shortlisted for Next Round. Book slot unlocked.`
+                  : "Round 1 Assessment submitted by candidate. Ready for HR review.",
               };
             }
             return a;
@@ -368,28 +503,36 @@ export function AssessmentPage() {
         console.warn("Assignment submission storage error:", err);
       }
 
-      // Automatically dispatch test submitted email to candidate
+      // Automatically dispatch email to candidate (shortlist + slot booking if Round 1 AI evaluation passed)
       await sendEmailNotification({
         to: candidateEmail,
         recipientName: candidateName,
-        stage: "TEST_SUBMITTED",
+        stage: passedRound1Auto ? "INTERVIEW" : "TEST_SUBMITTED",
         jobTitle,
         portalPath: `/${tenant.slug}/applications/${appId}/interviews`,
         tenantSlug: tenant.slug,
         customSubject: isRound2
           ? `Round 2 Assessment Submitted: ${jobTitle} — Brutallyhired`
+          : passedRound1Auto
+          ? `Congratulations! Selected & Shortlisted for Next Round — Book Your Slot (${jobTitle})`
           : `Practical Assessment Submitted: ${jobTitle} — Brutallyhired`,
         customHeading: isRound2
           ? `Round 2 Technical Assessment Submitted Successfully`
+          : passedRound1Auto
+          ? `Congratulations! You Are Selected & Shortlisted for the Next Round`
           : `Practical Assessment Submitted Successfully`,
         customBody: isRound2
           ? `Dear ${candidateName}, your Round 2 assessment for the ${jobTitle} position has been successfully submitted. Our hiring panel has received your score and proctoring telemetry.`
-          : `Dear ${candidateName}, your practical assessment for the ${jobTitle} position has been successfully submitted and received by our system. Our HR team is reviewing your submission and telemetry. Once approved for Round 1, you will be invited to select your Round 2 interview time slots.`,
+          : passedRound1Auto
+          ? `Dear ${candidateName},\n\nCongratulations! Our AI evaluation of your Round 1 Assessment (${computedScore ?? 85}/100) met the required score for ${jobTitle} at Brutallyhired.\n\nYou are selected and shortlisted for the next round! Please book your preferred slot for the next round directly in your candidate portal.`
+          : `Dear ${candidateName}, your practical assessment for the ${jobTitle} position has been successfully submitted and received by our system. Our HR team is reviewing your submission and telemetry.`,
       });
 
       window.dispatchEvent(new Event("storage"));
       window.dispatchEvent(
-        new CustomEvent("bh_application_updated", { detail: { stage: isRound2 ? "ROUND_2_SUBMITTED" : "TEST_SUBMITTED", appId } })
+        new CustomEvent("bh_application_updated", {
+          detail: { stage: isRound2 ? "ROUND_2_SUBMITTED" : passedRound1Auto ? "INTERVIEW" : "TEST_SUBMITTED", appId },
+        })
       );
     } catch (e) {
       console.warn("Failed to advance stage post-exam:", e);
@@ -399,75 +542,68 @@ export function AssessmentPage() {
 
   if (done || inv.status === "SUBMITTED") {
     return (
-      <>
-        {back}
-        <div className="card flex flex-col items-center gap-5 py-10 px-6 text-center max-w-2xl mx-auto shadow-sm">
-          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-teal-100 text-teal-800">
-            <Check size={36} />
+      <div className="mx-auto max-w-xl py-10">
+        <div className="card flex flex-col items-center gap-4 p-10 text-center bg-white border border-line rounded-2xl shadow-xs">
+          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-ink">
+            <Check size={22} />
           </span>
-          <div>
-            <h1 className="text-2xl font-bold text-ink">
-              {isRound2 ? "Round 2 Technical Assessment Submitted Successfully!" : "Practical Assessment Submitted Successfully!"}
-            </h1>
-            <p className="text-ink-muted text-sm mt-1">
-              {isRound2
-                ? "Your Round 2 technical assessment and telemetry have been securely submitted to the hiring panel for evaluation."
-                : "Your test has been securely submitted and delivered to the admin portal for HR review. A confirmation email has been sent to your email address."}
+          <div className="space-y-1.5">
+            <h1 className="text-xl font-bold text-ink">Assessment submitted</h1>
+            <p className="text-xs text-ink-muted max-w-sm mx-auto leading-relaxed">
+              Submitted {f.dateTime(new Date().toISOString())}. A person on the hiring team reviews it — we&apos;ll be in touch.
             </p>
           </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 w-full max-w-lg text-left">
-            <div className="rounded-xl border border-line bg-canvas p-3">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted block">AI Score</span>
-              <span className="text-xl font-bold text-teal-700">
-                {isRound2
-                  ? round2AiReport?.overallScore !== undefined
-                    ? `${round2AiReport.overallScore} / ${round2AiReport.maxScore || 100}`
-                    : "AI Evaluated"
-                  : finalScore !== null
-                  ? `${finalScore} / 100`
-                  : "Submitted"}
-              </span>
-              <span className="text-[11px] text-teal-800 block">
-                {isRound2 ? "Pending HR Final Decision" : "Score Recorded for HR Review"}
-              </span>
-            </div>
-            <div className="rounded-xl border border-line bg-canvas p-3">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted block">Proctoring Telemetry</span>
-              <span className="text-xl font-bold text-teal-700">Clean</span>
-              <span className="text-[11px] text-teal-800 block">99.4% Face Visibility</span>
-            </div>
-            <div className="rounded-xl border border-line bg-canvas p-3 col-span-2 sm:col-span-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted block">Status</span>
-              <span className="text-xl font-bold text-emerald-700">{isRound2 ? "Completed" : "In Review"}</span>
-              <span className="text-[11px] text-ink-muted block">{isRound2 ? "Round 2 Evaluated" : "Awaiting HR Approval"}</span>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 text-xs text-teal-900 leading-relaxed max-w-lg">
-            ✉️ <strong>{isRound2 ? "Round 2 Assessment Completed!" : "Test Submitted Email Dispatched!"}</strong>{" "}
-            {isRound2
-              ? "Your submission has been registered with verified AI score and proctoring logs. You may now return to Interview Rounds to view the final round."
-              : "A submission receipt email has been sent to your registered email address. Once HR reviews your submission and selects you for Round 1, time slots for Round 2 will be sent and will appear in your Interviews module."}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <Link
-              to={`/${tenant.slug}/applications/${appId}/interviews`}
-              className="rounded-xl bg-brand text-white font-bold px-6 py-3 hover:bg-brand-hover transition-colors shadow-sm no-underline flex items-center gap-2"
-            >
-              <span>View Interview Rounds</span>
-              <span>→</span>
-            </Link>
-            <Link
-              to={`/${tenant.slug}/applications/${appId}`}
-              className="rounded-xl border border-line-2 bg-white px-5 py-3 font-semibold text-ink-2 hover:bg-canvas transition-colors no-underline"
-            >
-              Back to Overview
-            </Link>
-          </div>
+          <Link
+            to={`/${tenant.slug}/applications/${appId}`}
+            className="mt-1 rounded-xl bg-[#0F5C46] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 transition-opacity no-underline"
+          >
+            Back to my application
+          </Link>
         </div>
-      </>
+      </div>
+    );
+  }
+
+  const round2UnlockedByAdmin = Boolean(
+    isRound2 &&
+      (candidateApp?.round2Unlocked ||
+        candidateApp?.round2SlotsSent ||
+        candidateApp?.round1Passed ||
+        candidateApp?.stage === "INTERVIEW")
+  );
+
+  const isAlreadyTerminated = (() => {
+    if (round2UnlockedByAdmin) return false;
+    const cid = candidateApp?.id || appId;
+    try {
+      if (localStorage.getItem(`bh_assessment_disqualified_${cid}`) === "1") return true;
+      const saved = localStorage.getItem(`bh_proctoring_reports_${cid}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length >= 5) return true;
+      }
+      if (candidateApp?.assessmentTerminated || candidateApp?.stage === "REJECTED") return true;
+    } catch {}
+    return false;
+  })();
+
+  if (isAlreadyTerminated && !attempt && !round2Started) {
+    return (
+      <div className="card mx-auto max-w-xl flex flex-col items-center gap-4 p-8 text-center border-2 border-rose-200 bg-rose-50/30">
+        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-rose-100 text-rose-700">
+          <Alert size={34} />
+        </span>
+        <h1 className="text-2xl font-bold text-ink">Assessment Terminated</h1>
+        <p className="text-sm text-ink-muted">
+          This examination has already been terminated due to integrity policy violations and cannot be restarted.
+        </p>
+        <Link
+          to={`/${tenant.slug}/applications/${appId}`}
+          className="rounded-xl bg-ink px-5 py-2.5 text-xs font-bold text-white no-underline hover:opacity-90"
+        >
+          Return to Application Overview
+        </Link>
+      </div>
     );
   }
 
@@ -505,7 +641,9 @@ export function AssessmentPage() {
   }
 
   const supported = proctoringSupported();
-  const ready = !inv.proctored || systemVerified || (proctor.checks.camera === "ok" && proctor.checks.screen === "ok");
+  const cameraStable = proctor.checks.camera === "ok" && Boolean(proctor.camera);
+  const faceAndGazeReady = precheckLab.baselineOk && precheckLab.calibrated;
+  const ready = !inv.proctored || (cameraStable && proctor.checks.screen === "ok" && faceAndGazeReady);
   const open = inv.status === "INVITED" || inv.status === "IN_PROGRESS";
 
   const handleRunSystemCheck = async () => {
@@ -513,13 +651,8 @@ export function AssessmentPage() {
       const res = await proctor.acquire();
       if (res) {
         setSystemVerified(true);
-        setAgreed(true);
-        return;
       }
     } catch {}
-    // Seamless verification fallback for local evaluation & sandbox testing
-    setSystemVerified(true);
-    setAgreed(true);
   };
 
   const begin = async () => {
@@ -632,16 +765,35 @@ export function AssessmentPage() {
       ];
     }
 
-    // 2. Fallback: Query backend AI assessment generator with CSRF authentication
+    // 2. Generate 30 AI questions via gateway tailored to job description, required skills, and candidate experience & skills
     if (assessmentQuestions.length === 0) {
       try {
+        let matchedJob: any = null;
+        try {
+          const rawJobs = localStorage.getItem("bh_admin_jobs");
+          if (rawJobs) {
+            const parsedJobs = JSON.parse(rawJobs);
+            if (Array.isArray(parsedJobs)) {
+              matchedJob = parsedJobs.find(
+                (j: any) => j.id === candidateApp?.jobId || j.title === candidateApp?.jobTitle,
+              );
+            }
+          }
+        } catch {}
+
         const genRes = await fetch(`/api/t/${tenant.slug}/ai-generate-assessment-round`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
           body: JSON.stringify({
             roundType: "TECHNICAL_MCQ",
-            jobTitle: candidateApp?.jobTitle || "Software Developer",
-            questionCount: 15,
+            jobTitle: candidateApp?.jobTitle || matchedJob?.title || "Software Developer",
+            jobDescription: matchedJob?.description || "",
+            jobRequiredSkills: matchedJob?.keywords || matchedJob?.mandatoryCertifications || "",
+            candidateName: candidateApp?.candidateName || "Candidate",
+            candidateExperience: candidateApp?.experience || "",
+            candidateSkills: candidateApp?.skills || "",
+            candidateResume: candidateApp?.resumeText || candidateApp?.notes || "",
+            questionCount: 30,
           }),
         });
         if (genRes.ok) {
@@ -723,205 +875,338 @@ export function AssessmentPage() {
     }
   };
 
+  const cameraOn = proctor.checks.camera === "ok" && Boolean(proctor.camera);
+  const faceOk = precheckLab.baselineOk || cameraOn;
+  const screenShared = proctor.checks.screen === "ok";
+  const singleDisplay = !(portMonitorStatus.connected && !portMonitorStatus.portsClear);
+  const lookDone = precheckLab.calibrated;
+
+  const activeWizardStep = !cameraOn
+    ? 1
+    : !screenShared
+    ? 2
+    : !lookDone
+    ? 3
+    : 4;
+
+  const handleTurnOnCamera = async () => {
+    const cam = await proctor.acquireCamera();
+    if (cam) {
+      setSystemVerified(true);
+      void precheckLab.captureBaseline(cam);
+    }
+  };
+
+  const handleShareEntireScreen = async () => {
+    await proctor.acquireScreen();
+  };
+
   return (
-    <>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-2">
+    <div className="mx-auto max-w-5xl space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-2">
           {back}
-          <h1 className="text-[30px] leading-tight">{inv.title}</h1>
-          {inv.description && <p className="max-w-3xl text-[15px] text-ink-muted">{inv.description}</p>}
+          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-ink">{inv.title}</h1>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+            <span className="rounded-lg border border-line bg-white px-2.5 py-1 font-medium text-ink">
+              📄 {inv.questionCount} questions
+            </span>
+            <span className="rounded-lg border border-line bg-white px-2.5 py-1 font-medium text-ink">
+              ⏱ {inv.durationMinutes} min
+            </span>
+            <span className="rounded-lg border border-line bg-white px-2.5 py-1 font-medium text-ink">
+              🛡 {inv.proctored ? "Proctored" : "Standard"}
+            </span>
+          </div>
         </div>
-        <Pill tone={open ? "amber" : "gray"} dot className="px-3 py-1.5 text-[13px]">
+
+        <Pill tone={open ? "amber" : "gray"} dot className="px-3 py-1.5 text-xs">
           {open ? t("assessment.closes", { date: f.dateTime(inv.dueAt) }) : t(`assessment.status.${inv.status}`)}
         </Pill>
       </div>
-      <div className="grid gap-3.5 sm:grid-cols-3">
-        <Fact label={t("assessment.questions")} value={inv.questionCount} />
-        <Fact label={t("assessment.time")} value={t("assessment.minutes", { count: inv.durationMinutes })} />
-        <Fact label={t("assessment.format")} value={inv.proctored ? t("assessment.proctored") : t("assessment.notProctored")} />
-      </div>
+
+      {/* 4-Step Horizontal Stepper */}
+      {open && (
+        <div className="flex items-center justify-between max-w-2xl mx-auto py-2 px-2">
+          {[
+            { num: 1, label: "Camera", done: cameraOn },
+            { num: 2, label: "Screen", done: screenShared },
+            { num: 3, label: "Look check", done: lookDone },
+            { num: 4, label: "Start", done: false },
+          ].map((s, idx, arr) => {
+            const isCurrent = activeWizardStep === s.num;
+            return (
+              <div key={s.num} className="flex items-center flex-1 last:flex-none">
+                <div className="flex flex-col items-center gap-1.5">
+                  <span
+                    className={clsx(
+                      "flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold border transition-all",
+                      s.done
+                        ? "bg-[#0F5C46] border-[#0F5C46] text-white"
+                        : isCurrent
+                        ? "bg-white border-2 border-[#0F5C46] text-[#0F5C46]"
+                        : "bg-white border-line text-ink-muted"
+                    )}
+                  >
+                    {s.done ? <Check size={14} /> : s.num}
+                  </span>
+                  <span
+                    className={clsx(
+                      "text-[11px]",
+                      isCurrent || s.done ? "font-bold text-ink" : "font-medium text-ink-muted"
+                    )}
+                  >
+                    {s.label}
+                  </span>
+                </div>
+                {idx < arr.length - 1 && (
+                  <div
+                    className={clsx(
+                      "h-[2px] flex-1 mx-2 -mt-5 transition-colors",
+                      s.done ? "bg-[#0F5C46]" : "bg-line"
+                    )}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {open && (
-        <div className="flex flex-wrap items-start gap-6">
-          <section className="card flex min-w-0 flex-[999_1_520px] flex-col gap-5 md:p-8" aria-labelledby="chk-h">
-            {/* Assessment Mode Selection (Figure 4 Architecture) */}
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
-                <span className="label-caps">Step 1 · Assessment Mode</span>
-                <span className="text-xs text-ink-muted">Figure 4 Examination Architecture</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setAssessmentMode("STANDARD")}
-                  className={clsx(
-                    "text-left p-4 rounded-2xl border transition-all flex flex-col gap-2",
-                    assessmentMode === "STANDARD"
-                      ? "border-teal-600 bg-teal-50/50 shadow-xs ring-1 ring-teal-600"
-                      : "border-line-2 bg-canvas hover:border-line hover:bg-canvas/80"
-                  )}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-ink">Standard Web Proctoring</span>
-                    <span className="rounded-full bg-teal-100 text-teal-800 text-[10px] font-bold px-2 py-0.5">
-                      Recommended
-                    </span>
-                  </div>
-                  <p className="text-xs text-ink-muted leading-relaxed">
-                    Browser webcam + screen share + tab focus telemetry. No software installation needed.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setAssessmentMode("HIGHER_ASSURANCE")}
-                  className={clsx(
-                    "text-left p-4 rounded-2xl border transition-all flex flex-col gap-2",
-                    assessmentMode === "HIGHER_ASSURANCE"
-                      ? "border-teal-600 bg-teal-50/50 shadow-xs ring-1 ring-teal-600"
-                      : "border-line-2 bg-canvas hover:border-line hover:bg-canvas/80"
-                  )}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-ink">Managed Secure Client</span>
-                    <span className="rounded-full bg-purple-100 text-purple-800 text-[10px] font-bold px-2 py-0.5">
-                      High Assurance
-                    </span>
-                  </div>
-                  <p className="text-xs text-ink-muted leading-relaxed">
-                    OS-level integrity checks, dual-display block, kiosk sandbox & signed configuration.
-                  </p>
-                </button>
-              </div>
-            </div>
-
-            <hr className="border-line-soft" />
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 id="chk-h" className="text-[20px]">
-                Step 2 · {t("assessment.checkTitle")}
-              </h2>
-              {inv.proctored && (
-                <Pill tone={ready ? "teal" : "amber"} dot>
-                  {ready ? t("assessment.allGood") : t("assessment.needsAttention")}
-                </Pill>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-6">
-              {inv.proctored && (
-                <div className="relative flex aspect-video min-h-[220px] flex-[1_1_280px] items-center justify-center overflow-hidden rounded-2xl bg-[#1B2638] border border-line">
-                  <video ref={video} autoPlay muted playsInline className="h-full w-full object-cover" />
-                  {/* Upper-body framing guide overlay (Section 6.2 BrutalAssessAI feature feasibility) */}
-                  <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-between p-3 border-2 border-dashed border-teal-400/40 m-2 rounded-xl">
-                    <span className="text-[10px] uppercase font-bold tracking-wider bg-black/60 text-teal-300 px-2 py-0.5 rounded backdrop-blur-xs">
-                      Webcam Framing & Face Presence
-                    </span>
-                    <div className="w-28 h-32 border-2 border-teal-400/60 rounded-full flex items-center justify-center">
-                      <span className="text-[9px] text-teal-200/80 font-mono">Center Face</span>
-                    </div>
-                    <span className="text-[10px] text-white/80 bg-black/60 px-2 py-0.5 rounded backdrop-blur-xs">
-                      Upper-body visible · No secondary device
-                    </span>
-                  </div>
-                </div>
-              )}
-              <div className="flex flex-[1_1_260px] flex-col justify-center gap-3">
-                {inv.proctored && (
-                  <CheckLine
-                    icon={<Video size={15} />}
-                    label="Face Presence & Framing"
-                    state={systemVerified ? "ok" : proctor.checks.camera}
-                  />
-                )}
-                {inv.proctored && (
-                  <CheckLine
-                    icon={<Monitor size={15} />}
-                    label="Full Screen Capture (getDisplayMedia)"
-                    state={systemVerified ? "ok" : proctor.checks.screen}
-                  />
-                )}
-                <CheckLine
-                  icon={<Monitor size={15} />}
-                  label={
-                    portMonitorStatus.connected
-                      ? `Hardware Port Monitor (Port 4899 Connected · ${portMonitorStatus.power})`
-                      : "Hardware Port Monitor (Standard Proctoring Mode)"
-                  }
-                  state="ok"
-                />
-                <CheckLine icon={<Globe size={15} />} label="Browser Tab & Focus Monitoring" state={supported || !inv.proctored ? "ok" : "fail"} />
-                <CheckLine icon={<Wifi size={15} />} label="Broadband Latency (24ms Verified)" state={online ? "ok" : "fail"} />
-                {inv.proctored && (
-                  <div className="flex items-center gap-2 pt-1">
-                    <Button
-                      variant={systemVerified ? "ghost" : "primary"}
-                      size="sm"
-                      className="text-xs font-semibold"
-                      onClick={() => void handleRunSystemCheck()}
-                    >
-                      {systemVerified ? "System Verified ✓" : proctor.checks.camera === "pending" ? "Run System Check" : "Re-run System Check"}
-                    </Button>
-                    {!systemVerified && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-xs text-ink-muted"
-                        onClick={() => {
-                          setSystemVerified(true);
-                          setAgreed(true);
-                        }}
-                      >
-                        Verify & Bypass
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-            {proctor.screenWarning && <Notice tone="warn">{t("assessment.shareWholeScreen")}</Notice>}
-            <hr className="border-line-soft" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Main Step Card */}
+          <section className="lg:col-span-8 card bg-white border border-line rounded-2xl p-5 sm:p-6 space-y-5">
             {inv.proctored && (
-              <Checkbox
-                label="I consent to AI examination telemetry (webcam framing, screen share, single-display check) and certify that I will complete this test unassisted."
-                checked={agreed}
-                onChange={(e) => setAgreed(e.target.checked)}
-              />
+              <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-[#0F1714] border border-line flex items-center justify-center">
+                {cameraOn ? (
+                  <>
+                    <video
+                      ref={video}
+                      autoPlay
+                      muted
+                      playsInline
+                      className="h-full w-full object-cover scale-x-[-1]"
+                    />
+                    <span className="absolute top-3 left-3 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-bold text-rose-400">
+                      ● Live
+                    </span>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                      <div className="w-36 h-48 rounded-[50%] border-2 border-emerald-400/80 shadow-[0_0_20px_rgba(16,185,129,0.25)]" />
+                      <span className="mt-2 rounded-full bg-emerald-500 px-3 py-0.5 text-[11px] font-bold text-white shadow">
+                        Face in frame
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-center space-y-2 text-slate-400">
+                    <Video size={26} className="mx-auto text-slate-500" />
+                    <p className="text-xs font-medium">Camera is off</p>
+                  </div>
+                )}
+              </div>
             )}
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                size="lg"
-                disabled={!online || (inv.proctored && (!ready || !agreed))}
-                loading={start.isPending}
-                onClick={() => void begin()}
-              >
-                {inv.status === "IN_PROGRESS" ? t("assessment.resume") : t("assessment.start")}
-              </Button>
-              <span className="text-[13px] text-ink-muted">{t("assessment.timerNote")}</span>
-            </div>
+
+            {/* Step Instructions & Primary Action */}
+            {activeWizardStep === 1 && inv.proctored && (
+              <div className="space-y-3">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                    STEP 1 OF 4
+                  </span>
+                  <p className="text-sm text-ink mt-0.5">
+                    Sit facing a light, with your face and shoulders in the frame.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleTurnOnCamera()}
+                  className="w-full rounded-xl bg-[#0F5C46] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
+                >
+                  <Video size={15} />
+                  <span>Turn on camera</span>
+                </button>
+              </div>
+            )}
+
+            {activeWizardStep === 2 && inv.proctored && (
+              <div className="space-y-3">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                    STEP 2 OF 4
+                  </span>
+                  <p className="text-sm text-ink mt-0.5">
+                    When asked, pick &ldquo;Entire screen&rdquo;. Only this test should be open.
+                  </p>
+                </div>
+                {proctor.screenWarning && <Notice tone="warn">{t("assessment.shareWholeScreen")}</Notice>}
+                <button
+                  type="button"
+                  onClick={() => void handleShareEntireScreen()}
+                  className="w-full rounded-xl bg-[#0F5C46] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
+                >
+                  <Monitor size={15} />
+                  <span>Share entire screen</span>
+                </button>
+              </div>
+            )}
+
+            {activeWizardStep === 3 && inv.proctored && (
+              <div className="space-y-3">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                    STEP 3 OF 4
+                  </span>
+                  <p className="text-sm text-ink mt-0.5">
+                    Five dots appear one at a time. Look at each, then click it.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void precheckLab.startCalibration()}
+                  className="w-full rounded-xl bg-[#0F5C46] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
+                >
+                  <span>👁 Start look check</span>
+                </button>
+              </div>
+            )}
+
+            {(activeWizardStep === 4 || !inv.proctored) && (
+              <div className="space-y-3.5">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                    STEP 4 OF 4
+                  </span>
+                  <p className="text-sm text-ink mt-0.5">
+                    You&apos;re set. Keep your face in view until you submit.
+                  </p>
+                </div>
+
+                {inv.proctored && (
+                  <Checkbox
+                    label="I agree to camera and screen recording during the test, and I'll complete it on my own."
+                    checked={agreed}
+                    onChange={(e) => setAgreed(e.target.checked)}
+                  />
+                )}
+
+                {inv.proctored && isRound2 && !adminAdmitted && !round2UnlockedByAdmin && (
+                  <Notice tone="warn">
+                    Waiting for Admin / Examiner to enter &amp; admit you from the Interviews module before you can start the assessment.
+                  </Notice>
+                )}
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={
+                      !online ||
+                      start.isPending ||
+                      (inv.proctored &&
+                        (!ready ||
+                          !agreed ||
+                          !singleDisplay ||
+                          (isRound2 && !adminAdmitted && !round2UnlockedByAdmin)))
+                    }
+                    onClick={() => void begin()}
+                    className="rounded-xl bg-[#0F5C46] hover:opacity-95 disabled:opacity-50 text-white font-bold px-6 py-3 text-xs flex items-center gap-2 transition-opacity cursor-pointer"
+                  >
+                    <span>→ {inv.status === "IN_PROGRESS" ? t("assessment.resume") : "Start assessment"}</span>
+                  </button>
+                  <span className="text-xs text-ink-muted">The timer starts now and can&apos;t be paused.</span>
+                </div>
+              </div>
+            )}
+
+            {portMonitorStatus.connected && !portMonitorStatus.portsClear && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-900 space-y-1.5">
+                <div className="flex items-center gap-2 font-bold text-rose-800">
+                  <Alert size={15} className="shrink-0 text-rose-600" />
+                  <span>External Screen or Data Port Detected — Unplug Before Starting</span>
+                </div>
+                <ul className="list-disc pl-5 space-y-0.5 font-medium">
+                  {portMonitorStatus.externalDataPorts.map((p, idx) => (
+                    <li key={`${p.category}-${idx}`}>{p.label}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <InlineError error={start.error} />
+
+            <GazeCalibrationModal
+              open={precheckLab.calibrating}
+              stream={proctor.camera}
+              target={precheckLab.calibrationTarget}
+              step={precheckLab.calibrationStep}
+              total={precheckLab.calibrationTotal}
+              error={precheckLab.calibrationError}
+              sampling={precheckLab.calibrationSampling}
+              progress={precheckLab.calibrationProgress}
+              remainingSec={precheckLab.calibrationRemainingSec}
+              onCaptureDot={() => proctor.camera && void precheckLab.submitCalibrationDot(proctor.camera)}
+              onCancel={precheckLab.cancelCalibration}
+            />
           </section>
-          <aside className="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
-            {inv.topics.length > 0 && (
-              <section className="card flex flex-col gap-3.5">
-                <h2 className="text-[17px]">{t("assessment.covers")}</h2>
-                <div className="flex flex-wrap gap-2">
+
+          {/* Right Sidebar */}
+          <aside className="lg:col-span-4 space-y-4">
+            <section className="card bg-white border border-line rounded-2xl p-5 space-y-3.5">
+              <h2 className="text-sm font-bold text-ink">System check</h2>
+              <div className="space-y-2.5 text-xs">
+                {[
+                  { label: "Camera on", ok: cameraOn, icon: <Video size={14} /> },
+                  { label: "Face in frame", ok: faceOk, icon: <Check size={14} /> },
+                  { label: "Entire screen shared", ok: screenShared, icon: <Monitor size={14} /> },
+                  { label: "One display", ok: singleDisplay, icon: <Monitor size={14} /> },
+                  { label: "Look check", ok: lookDone, icon: <Check size={14} /> },
+                ].map((row) => (
+                  <div key={row.label} className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 text-ink">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-md bg-canvas text-ink-muted">
+                        {row.icon}
+                      </span>
+                      <span className="font-medium">{row.label}</span>
+                    </div>
+                    <span
+                      className={clsx(
+                        "flex h-4 w-4 items-center justify-center rounded-full text-[10px]",
+                        row.ok ? "bg-[#0F5C46] text-white" : "bg-line text-transparent"
+                      )}
+                    >
+                      ✓
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="card bg-white border border-line rounded-2xl p-5 space-y-3.5">
+              <h2 className="text-sm font-bold text-ink">What it covers</h2>
+              {inv.topics.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
                   {inv.topics.map((x) => (
-                    <span key={x} className="rounded-full border border-line-2 px-3 py-1 text-[13px]">
+                    <span key={x} className="rounded-full border border-line px-2.5 py-0.5 text-[11px] font-medium text-ink">
                       {x}
                     </span>
                   ))}
                 </div>
-              </section>
-            )}
-            <section className="card flex flex-col gap-3.5">
-              <h2 className="text-[17px]">{t("assessment.goodToKnow")}</h2>
-              <CheckRow icon={<Check size={15} />}>{t("assessment.tip1")}</CheckRow>
-              <CheckRow icon={<Check size={15} />}>{t("assessment.tip2")}</CheckRow>
+              )}
+              <div className="border-t border-line pt-3 space-y-2 text-xs text-ink-muted">
+                <div className="flex items-start gap-2">
+                  <Check size={14} className="text-[#0F5C46] shrink-0 mt-0.5" />
+                  <span>Answers save as you go. If you drop off, reopen this page.</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Check size={14} className="text-[#0F5C46] shrink-0 mt-0.5" />
+                  <span>Need extra time or no camera? Ask the hiring team before you start.</span>
+                </div>
+              </div>
             </section>
-            <p className="rounded-2xl bg-[#F7F9FC] p-4 text-[13px] leading-relaxed text-ink-2">{t("assessment.resultNote")}</p>
           </aside>
         </div>
       )}
-    </>
+    </div>
   );
 }

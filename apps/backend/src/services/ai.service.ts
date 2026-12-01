@@ -431,28 +431,45 @@ Requirements:
 /**
  * Automatically generates customized technical assessment MCQs for a specific candidate.
  */
+function shuffleQuestionOptions(q: GeneratedMcqQuestion): GeneratedMcqQuestion {
+  const indexed = q.options.map((opt, idx) => ({ opt, isCorrect: idx === q.correctOptionIndex }));
+  for (let i = indexed.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indexed[i], indexed[j]] = [indexed[j]!, indexed[i]!];
+  }
+  const newCorrectIdx = Math.max(0, indexed.findIndex((item) => item.isCorrect));
+  return {
+    ...q,
+    options: indexed.map((item) => item.opt),
+    correctOptionIndex: newCorrectIdx,
+  };
+}
+
 export async function generateCandidateAssessmentQuestions(input: {
   jobTitle: string;
   jobDescription?: string;
+  jobRequiredSkills?: string[];
   candidateName?: string;
   candidateSkills?: string[];
   candidateExperience?: string;
   candidateRole?: string;
   count?: number;
 }): Promise<GeneratedAssessment | null> {
-  const count = Math.max(1, Math.min(20, input.count || 5));
+  const count = Math.max(1, Math.min(50, input.count || 30));
   const skills = (input.candidateSkills || []).slice(0, 15);
+  const jobSkills = (input.jobRequiredSkills || []).slice(0, 15);
   const experience = input.candidateExperience || "1-3 years";
   const role = input.jobTitle || "Software Engineer";
 
   const message = [
     `Target Role: ${role}`,
     input.jobDescription ? `Job Description: ${input.jobDescription.slice(0, 2000)}` : "",
+    jobSkills.length > 0 ? `Job Required Skills: ${jobSkills.join(", ")}` : "",
     input.candidateName ? `Candidate Name: ${input.candidateName}` : "",
     input.candidateRole ? `Candidate Recent Role: ${input.candidateRole}` : "",
     `Candidate Experience Level: ${experience}`,
     `Candidate Verified Skills: ${skills.join(", ") || "General Software Engineering"}`,
-    `Please generate exactly ${count} multiple choice questions (MCQs) tailored specifically to test this candidate for this role.`,
+    `Please generate exactly ${count} multiple choice questions (MCQs) directly testing the job description skills, subject matter, and this candidate's experience and skill set.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -463,22 +480,24 @@ export async function generateCandidateAssessmentQuestions(input: {
         message,
         systemPrompt: ASSESSMENT_GENERATION_PROMPT,
         temperature: 0.2,
-        timeoutMs: 60_000,
+        timeoutMs: 120_000,
       });
 
       if (parsed && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
         const sanitizedQuestions: GeneratedMcqQuestion[] = parsed.questions
           .filter((q) => q && q.prompt && Array.isArray(q.options) && q.options.length >= 2)
-          .map((q, idx) => ({
-            prompt: String(q.prompt).trim(),
-            options: q.options.map(String).slice(0, 4),
-            correctOptionIndex: typeof q.correctOptionIndex === "number" ? Math.max(0, Math.min(3, q.correctOptionIndex)) : 0,
-            points: Number(q.points) || Math.round(100 / count) || 20,
-            category: String(q.category || skills[idx % skills.length] || "Technical Competency").trim(),
-            difficulty: (["EASY", "MEDIUM", "HARD"].includes(String(q.difficulty).toUpperCase())
-              ? String(q.difficulty).toUpperCase()
-              : "MEDIUM") as "EASY" | "MEDIUM" | "HARD",
-          }));
+          .map((q, idx) =>
+            shuffleQuestionOptions({
+              prompt: String(q.prompt).trim(),
+              options: q.options.map(String).slice(0, 4),
+              correctOptionIndex: typeof q.correctOptionIndex === "number" ? Math.max(0, Math.min(3, q.correctOptionIndex)) : 0,
+              points: Number(q.points) || Math.round(100 / count) || 20,
+              category: String(q.category || skills[idx % skills.length] || "Technical Competency").trim(),
+              difficulty: (["EASY", "MEDIUM", "HARD"].includes(String(q.difficulty).toUpperCase())
+                ? String(q.difficulty).toUpperCase()
+                : "MEDIUM") as "EASY" | "MEDIUM" | "HARD",
+            }),
+          );
 
         if (sanitizedQuestions.length > 0) {
           return {
@@ -563,6 +582,6 @@ export async function generateCandidateAssessmentQuestions(input: {
     title: `${role} Technical Assessment - ${input.candidateName || "Candidate"}`,
     topics: fallbackTopics,
     durationMinutes: 45,
-    questions: fallbackQuestions.slice(0, count),
+    questions: fallbackQuestions.slice(0, count).map(shuffleQuestionOptions),
   };
 }

@@ -7,7 +7,7 @@ import { applyBrand } from "@/lib/brand";
 
 export const DEFAULT_TENANT: TenantPublic = {
   slug: "brutallyhired",
-  name: "Brutallyhired",
+  name: "Talentra AI",
   logoUrl: null,
   brandColor: "#094c3c",
   careersUrl: null,

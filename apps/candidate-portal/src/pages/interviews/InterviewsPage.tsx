@@ -55,6 +55,9 @@ export function InterviewsPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [dbRound1, setDbRound1] = useState<any>(null);
   const [dbRound2, setDbRound2] = useState<any>(null);
+  const [availableR1Slots, setAvailableR1Slots] = useState<Array<{ id: string; label: string; isoStart: string; date?: string; startTime?: string; endTime?: string }>>([]);
+  const [selectedR1SlotId, setSelectedR1SlotId] = useState<string>("");
+  const [bookingR1, setBookingR1] = useState(false);
 
   useEffect(() => {
     if (!appId) return;
@@ -65,6 +68,30 @@ export function InterviewsPage() {
     fetch(`/api/t/${tenant.slug}/workflow/applications/${appId}/round2`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (d?.project) setDbRound2(d.project); })
+      .catch(() => {});
+    fetch(`/api/t/${tenant.slug}/interview-slots`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.slots)) {
+          const now = Date.now();
+          const mapped = data.slots
+            .filter((s: any) => (s.roundNumber === 0 || s.roundNumber === 1) && s.status === "AVAILABLE")
+            .map((s: any) => ({
+              id: s.id,
+              label: `${s.date} · ${s.startTime} - ${s.endTime}`,
+              isoStart: s.date && s.startTime ? `${s.date}T${s.startTime}:00` : new Date().toISOString(),
+              date: s.date,
+              startTime: s.startTime,
+              endTime: s.endTime,
+            }))
+            .filter((s: any) => {
+              const t = new Date(s.isoStart).getTime();
+              return Number.isFinite(t) && t > now - 15 * 60 * 1000;
+            })
+            .sort((a: any, b: any) => (a.isoStart || "").localeCompare(b.isoStart || ""));
+          setAvailableR1Slots(mapped);
+        }
+      })
       .catch(() => {});
   }, [appId, tenant.slug, refreshKey]);
 
@@ -94,15 +121,20 @@ export function InterviewsPage() {
     } catch {}
 
     let isRejectedOrClosed = false;
-    try {
-      const rawRej = localStorage.getItem("bh_rejected_applications");
-      if (rawRej) {
-        const rejList = JSON.parse(rawRej);
-        if (Array.isArray(rejList) && rejList.some((r: any) => r.id === appId)) {
-          isRejectedOrClosed = true;
+    const candidateActiveInAdmin =
+      candidateApp && !["REJECTED", "NOT_SELECTED", "WITHDRAWN"].includes(candidateApp.stage || "");
+
+    if (!candidateActiveInAdmin) {
+      try {
+        const rawRej = localStorage.getItem("bh_rejected_applications");
+        if (rawRej) {
+          const rejList = JSON.parse(rawRej);
+          if (Array.isArray(rejList) && rejList.some((r: any) => r.id === appId)) {
+            isRejectedOrClosed = true;
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    }
 
     if (
       (adminListPresent && !candidateApp) ||
@@ -270,7 +302,7 @@ export function InterviewsPage() {
     const r3Done = Boolean(dbR3?.status === "COMPLETED" || r3Sched?.status === "COMPLETED");
 
     // Compute Round 1 Status & Dates (only show when actually booked by candidate)
-    const r1Booked = candidateApp?.round1BookedSlot as { id: string; label: string; isoStart: string } | undefined;
+    const r1Booked = candidateApp?.round1BookedSlot as { id: string; label: string; isoStart: string; date?: string; startTime?: string; endTime?: string } | undefined;
     const isRound1Booked = Boolean(r1Booked || r1Sched?.status === "SCHEDULED" || r1Sched?.status === "COMPLETED");
     const r1Status: StoredRoundData["status"] = r1Done
       ? "COMPLETED"
@@ -281,7 +313,9 @@ export function InterviewsPage() {
       : "AWAITING_BOOKING";
 
     const r1Start = r1Booked?.isoStart || r1Sched?.startsAt || null;
-    const r1End = r1Sched?.endsAt || null;
+    const r1End =
+      r1Sched?.endsAt ||
+      (r1Booked?.date && r1Booked?.endTime ? `${r1Booked.date}T${r1Booked.endTime}:00` : null);
     const r1SlotLabel = r1Booked?.label || null;
 
     // Compute Round 2 Status & Dates (only show when actually booked by candidate)
@@ -349,11 +383,11 @@ export function InterviewsPage() {
         panelists: "Arun K. (Principal Architect) · Vikram M. (Staff Engineer)",
         formatBadge: "In-Portal Assignment & Defense",
         description:
-          "Submit your distributed system architecture & proctored pipeline implementation, evaluated by Qwen 3.5:9b AI.",
+          "Submit your technical assessment solution.",
       });
     }
 
-    if (isRound2Booked) {
+    if (isRound2Booked || r1Done) {
       visibleRounds.push({
         id: "round-2",
         sequence: 2,
@@ -398,18 +432,19 @@ export function InterviewsPage() {
 
   const isRejectedApp = (() => {
     try {
-      const rawRej = localStorage.getItem("bh_rejected_applications");
-      if (rawRej) {
-        const rejList = JSON.parse(rawRej);
-        if (Array.isArray(rejList) && rejList.some((r: any) => r.id === appId)) return true;
-      }
       const rawApps = localStorage.getItem("bh_admin_applications");
       if (rawApps !== null) {
         const parsed = JSON.parse(rawApps);
         if (Array.isArray(parsed)) {
           const found = parsed.find((a: any) => a.id === appId);
           if (!found || ["REJECTED", "NOT_SELECTED", "WITHDRAWN"].includes(found.stage || "")) return true;
+          return false;
         }
+      }
+      const rawRej = localStorage.getItem("bh_rejected_applications");
+      if (rawRej) {
+        const rejList = JSON.parse(rawRej);
+        if (Array.isArray(rejList) && rejList.some((r: any) => r.id === appId)) return true;
       }
     } catch {}
     return false;
@@ -453,17 +488,14 @@ export function InterviewsPage() {
         </Link>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[30px] font-bold text-ink">Interview Rounds (3-Stage Process)</h1>
+            <h1 className="text-[30px] font-bold text-ink">Interviews</h1>
             <p className="text-sm text-ink-muted mt-0.5">
-              Complete each round's practical assignment, select your defense slot, and meet the panel on LiveKit RTC.
+              Select your interview slot and join the video call.
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <span className="rounded-full bg-teal-50 border border-teal-200 px-3 py-1 text-xs font-bold text-teal-800">
-              AI Evaluated with Qwen 3.5:9b
-            </span>
             <span className="rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-bold text-blue-800">
-              LiveKit RTC Video
+              Video Call
             </span>
           </div>
         </div>

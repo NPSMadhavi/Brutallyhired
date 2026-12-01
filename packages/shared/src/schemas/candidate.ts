@@ -236,12 +236,8 @@ export const profileSchema = z.object({
         });
       }
     }),
-  experience: z.enum(EXPERIENCE_BANDS, {
-    errorMap: () => ({ message: "Please select your total work experience" }),
-  }),
-  noticePeriod: z.enum(NOTICE_PERIODS, {
-    errorMap: () => ({ message: "Please select your notice period" }),
-  }),
+  experience: z.enum(EXPERIENCE_BANDS).optional(),
+  noticePeriod: z.enum(NOTICE_PERIODS).optional(),
 });
 export type ProfileInput = z.infer<typeof profileSchema>;
 

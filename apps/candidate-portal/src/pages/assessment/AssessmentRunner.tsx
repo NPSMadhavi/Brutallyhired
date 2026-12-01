@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/Button";
 import { InlineError, Notice } from "@/components/ui/feedback";
 import { Alert, Check, ChevronLeft, Shield } from "@/components/ui/icons";
 import type { useProctoring } from "@/hooks/useProctoring";
+import { useProctoringLab } from "@/hooks/useProctoringLab";
+import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import { sendEmailNotification } from "@/lib/emailService";
 import type { AttemptDto } from "@verity/shared";
 import { clsx } from "clsx";
@@ -91,8 +93,11 @@ export function AssessmentRunner({
   });
 
   const lastViolationTime = useRef<number>(0);
+  const gazeWarnCountRef = useRef<number>(0);
+  const headWarnCountRef = useRef<number>(0);
+  const [softWarningBanner, setSoftWarningBanner] = useState<string | null>(null);
 
-  // Core Violation Recorder & 5-Report Auto-Rejection Rule
+  // Core Violation Recorder & 5-Major-Alert Termination Rule
   const recordViolation = useCallback(
     async (
       eventType: string,
@@ -106,6 +111,31 @@ export function AssessmentRunner({
       const now = Date.now();
       if (now - lastViolationTime.current < 1500) return;
       lastViolationTime.current = now;
+
+      const normType = eventType.toUpperCase();
+      // Rule 7: Eye gaze warned 5 times; after 5 warnings -> Major alert
+      if (normType.includes("GAZE")) {
+        gazeWarnCountRef.current += 1;
+        if (gazeWarnCountRef.current <= 5) {
+          setSoftWarningBanner(`Eye Gaze Warning ${gazeWarnCountRef.current}/5: Keep your eyes on the exam screen.`);
+          window.setTimeout(() => setSoftWarningBanner(null), 4000);
+          return;
+        }
+        description = `Repeated Eye Gaze Deviation (exceeded 5 warnings): ${description}`;
+        severity = "CRITICAL";
+      }
+
+      // Rule 8: Head movement warned 5 times; after 5 warnings -> Major alert
+      if (normType.includes("HEAD")) {
+        headWarnCountRef.current += 1;
+        if (headWarnCountRef.current <= 5) {
+          setSoftWarningBanner(`Head Movement Warning ${headWarnCountRef.current}/5: Keep your head centered.`);
+          window.setTimeout(() => setSoftWarningBanner(null), 4000);
+          return;
+        }
+        description = `Repeated Head Movement (exceeded 5 warnings): ${description}`;
+        severity = "CRITICAL";
+      }
 
       setViolationReports((prev) => {
         if (prev.length >= 5) return prev;
@@ -192,9 +222,9 @@ export function AssessmentRunner({
           }),
         }).catch(() => undefined);
 
-        // Record 5th proctoring alert as reviewable evidence for HR (never auto-rejects)
+        // Terminate exam on 5th major proctoring alert
         if (newIncidentNum >= 5) {
-          setIsDisqualified(false);
+          setIsDisqualified(true);
         }
 
         return updated;
@@ -203,7 +233,52 @@ export function AssessmentRunner({
     [candidateEmail, candidateId, candidateName, hardwareState, jobTitle, tenant.slug]
   );
 
+  const proctoringLab = useProctoringLab({
+    roundLabel: "Round 1 (MCQ)",
+    candidateName,
+    onViolation: recordViolation,
+  });
+
+  const camPreviewRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    if (camPreviewRef.current && proctor.camera) {
+      camPreviewRef.current.srcObject = proctor.camera;
+    }
+  }, [proctor.camera]);
+
+  useEffect(() => {
+    if (proctor.camera && !finished.current && !isDisqualified) {
+      void proctoringLab.start(proctor.camera);
+    }
+    return () => {
+      void proctoringLab.stop();
+    };
+  }, [proctor.camera, isDisqualified]);
+
+  useEffect(() => {
+    if (isDisqualified || violationReports.length >= 5) {
+      finished.current = true;
+      try {
+        localStorage.setItem(`bh_assessment_disqualified_${candidateId}`, "1");
+        const rawApps = localStorage.getItem("bh_admin_applications");
+        if (rawApps) {
+          const apps = JSON.parse(rawApps);
+          if (Array.isArray(apps)) {
+            const updated = apps.map((a: any) =>
+              a.id === candidateId ? { ...a, stage: "REJECTED", assessmentTerminated: true } : a
+            );
+            localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+          }
+        }
+      } catch { }
+      void proctoringLab.stop();
+      void proctor.stop();
+    }
+  }, [isDisqualified, violationReports.length, candidateId]);
+
   // Poll Python Port Monitor on Port 4899
+  const lastHwAlertAtRef = useRef<number>(0);
   useEffect(() => {
     let active = true;
     const checkPortMonitor = async () => {
@@ -218,13 +293,35 @@ export function AssessmentRunner({
             isOnline: true,
           });
 
-          // Check if port monitor detected hardware violations
-          if (data.displays?.multiDisplayDetected) {
+          const externalPorts: Array<{ category: string; label: string }> = Array.isArray(data.externalDataPorts)
+            ? data.externalDataPorts
+            : [];
+          const hasDataPort =
+            data.portsClear === false ||
+            externalPorts.length > 0 ||
+            (data.usb?.count || 0) > 0 ||
+            Boolean(data.power?.dataCapable) ||
+            Boolean(data.displays?.multiDisplayDetected);
+
+          if (hasDataPort && Date.now() - lastHwAlertAtRef.current > 8000) {
+            lastHwAlertAtRef.current = Date.now();
+            const firstLabel =
+              externalPorts[0]?.label ||
+              (data.power?.dataCapable
+                ? "USB Type-C data-capable power cable detected"
+                : data.displays?.multiDisplayDetected
+                  ? "Secondary display / HDMI connection detected by OS port monitor"
+                  : `External USB / data port detected (${data.usb?.count || 1} device)`);
+            const eventType = data.power?.dataCapable
+              ? "usbc_data_power_cable_detected"
+              : data.displays?.multiDisplayDetected
+                ? "multi_display_detected"
+                : "external_data_port_detected";
             void recordViolation(
-              "multi_display_detected",
-              "Secondary display / HDMI connection detected by OS port monitor",
+              eventType,
+              `Hardware Port Alert: ${firstLabel}. Remove all external data-transfer ports immediately.`,
               "CRITICAL",
-              "DISPLAY_GUARD"
+              "PORT_MONITOR"
             );
           }
         }
@@ -288,6 +385,7 @@ export function AssessmentRunner({
     if (finished.current) return;
     finished.current = true;
     await flushAnswers();
+    await proctoringLab.stop();
     await proctor.stop();
     await submit.mutateAsync().catch(() => undefined);
     let autoScore: number | undefined;
@@ -416,6 +514,12 @@ export function AssessmentRunner({
 
   return (
     <div className="flex flex-col gap-5">
+      {softWarningBanner && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900 flex items-center gap-2 shadow-xs">
+          <Alert size={15} className="text-amber-600 shrink-0" />
+          <span>{softWarningBanner}</span>
+        </div>
+      )}
       {/* Sticky Proctoring & Timer Header Bar */}
       <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-ink px-5 py-3 text-white shadow-md">
         <div className="flex items-center gap-3">
@@ -581,160 +685,44 @@ export function AssessmentRunner({
             </div>
           </nav>
 
-          {/* AI Proctoring Telemetry & Hardware Port Monitor */}
-          <section className="card flex flex-col gap-3 p-4 bg-gradient-to-br from-white to-blue-50/40 border border-blue-100 shadow-xs">
+          {/* Essential Live Camera & Screen Share View */}
+          <section className="card flex flex-col gap-3 p-4">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 font-bold text-xs text-ink">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>BrutalAssessAI™ Telemetry</span>
+                <span>Camera & Screen View</span>
               </span>
-              <span
-                className={clsx(
-                  "rounded-full text-[10px] font-bold px-2 py-0.5",
-                  hardwareState.isOnline ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"
-                )}
-              >
-                {hardwareState.isOnline ? "PORT MONITOR 4899" : "WEB TELEMETRY"}
+              <span className="rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5">
+                {proctor.checks.screen === "ok" ? "Screen Shared" : "Screen Active"}
               </span>
             </div>
 
-            {/* Hardware & Port Telemetry Grid */}
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-lg bg-white p-2 border border-line">
-                <span className="text-[10px] text-ink-muted uppercase block font-medium">External Ports</span>
-                <strong className="text-ink text-xs block mt-0.5">
-                  {hardwareState.usbCount} USB / Bus Devices
-                </strong>
-              </div>
-              <div className="rounded-lg bg-white p-2 border border-line">
-                <span className="text-[10px] text-ink-muted uppercase block font-medium">Active Displays</span>
-                <strong className="text-ink text-xs block mt-0.5">
-                  {hardwareState.displaysCount} Screen Monitored
-                </strong>
-              </div>
-              <div className="rounded-lg bg-white p-2 border border-line">
-                <span className="text-[10px] text-ink-muted uppercase block font-medium">Power Source</span>
-                <strong className="text-emerald-700 text-xs block mt-0.5">{hardwareState.power}</strong>
-              </div>
-              <div className="rounded-lg bg-white p-2 border border-line">
-                <span className="text-[10px] text-ink-muted uppercase block font-medium">AI Rejection Limit</span>
-                <strong
-                  className={clsx(
-                    "text-xs block mt-0.5 font-bold",
-                    violationReports.length >= 4 ? "text-rose-700" : "text-amber-700"
-                  )}
-                >
-                  {violationReports.length} of 5 Violations
-                </strong>
-              </div>
-            </div>
-
-            {/* Live Progress Bar towards 5 Rejection Reports */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-ink-muted">Policy Threshold:</span>
-                <span className="font-bold text-rose-700">5 Reports = Auto Reject</span>
-              </div>
-              <div className="h-2 w-full bg-line-soft rounded-full overflow-hidden">
-                <div
-                  className={clsx(
-                    "h-full transition-all duration-300",
-                    violationReports.length >= 4 ? "bg-rose-600" : violationReports.length > 0 ? "bg-amber-500" : "bg-teal-500"
-                  )}
-                  style={{ width: `${Math.min(100, (violationReports.length / 5) * 100)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Audit Trail List */}
-            <div className="rounded-lg bg-white p-2.5 border border-line space-y-1.5 max-h-40 overflow-y-auto">
-              <span className="text-[10px] text-ink-muted uppercase block font-semibold">
-                Live Incident Audit Log
-              </span>
-              {violationReports.length === 0 ? (
-                <div className="text-[11px] text-teal-800 font-mono flex items-center gap-1.5">
-                  <Check size={12} className="text-teal-600" />
-                  <span>No violations detected. Session clean.</span>
-                </div>
-              ) : (
-                <div className="space-y-1 font-mono text-[10px]">
-                  {violationReports.map((rep) => (
-                    <div key={rep.id} className="text-rose-700 flex items-start gap-1">
-                      <span className="font-bold">[{rep.timestamp}]</span>
-                      <span>#{rep.incidentNumber}: {rep.eventType}</span>
-                    </div>
-                  ))}
+            <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950 border border-line">
+              <video ref={camPreviewRef} autoPlay muted playsInline className="h-full w-full object-cover" />
+              {!proctor.camera && (
+                <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-300">
+                  Camera feed initializing...
                 </div>
               )}
             </div>
 
-            {/* Interactive Violation Simulation Tools (For Testing & Verification) */}
-            <div className="pt-1 border-t border-blue-100 flex flex-col gap-1.5">
-              <span className="text-[10px] font-bold text-ink-muted uppercase tracking-wider">
-                Proctoring Test Triggers (Demo & Verification)
-              </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    void recordViolation(
-                      "window_blur",
-                      "Candidate switched away or moved focus outside active examination window",
-                      "HIGH",
-                      "BROWSER_FOCUS"
-                    )
-                  }
-                  className="rounded-lg border border-line bg-white hover:bg-canvas text-[10px] font-semibold py-1 px-1.5 text-left text-ink"
-                >
-                  ⚡ Trigger Window Blur
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void recordViolation(
-                      "unauthorized_usb_device",
-                      "Unauthorized external USB/dongle device plugged in during exam session",
-                      "CRITICAL",
-                      "PORT_MONITOR"
-                    )
-                  }
-                  className="rounded-lg border border-line bg-white hover:bg-canvas text-[10px] font-semibold py-1 px-1.5 text-left text-ink"
-                >
-                  ⚡ Trigger USB Connect
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void recordViolation(
-                      "multi_display_connected",
-                      "Secondary external display (HDMI/DP) connected to candidate workstation",
-                      "CRITICAL",
-                      "DISPLAY_GUARD"
-                    )
-                  }
-                  className="rounded-lg border border-line bg-white hover:bg-canvas text-[10px] font-semibold py-1 px-1.5 text-left text-ink"
-                >
-                  ⚡ Trigger 2nd Display
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void recordViolation(
-                      "face_absence_or_second_person",
-                      "Vision AI alert: Secondary person detected in camera view",
-                      "HIGH",
-                      "VISION_AI"
-                    )
-                  }
-                  className="rounded-lg border border-line bg-white hover:bg-canvas text-[10px] font-semibold py-1 px-1.5 text-left text-ink"
-                >
-                  ⚡ Trigger Second Person
-                </button>
-              </div>
+            <div className="flex items-center justify-between text-[11px] text-ink-muted">
+              <span>Camera: {proctor.camera ? "Active" : "Pending"}</span>
+              <span>Screen Share: {proctor.checks.screen === "ok" ? "Active" : "Checking"}</span>
             </div>
           </section>
         </aside>
       </div>
+      <GazeCalibrationModal
+        open={proctoringLab.calibrating}
+        stream={proctor.camera}
+        target={proctoringLab.calibrationTarget}
+        step={proctoringLab.calibrationStep}
+        total={proctoringLab.calibrationTotal}
+        error={proctoringLab.calibrationError}
+        onCaptureDot={() => proctor.camera && void proctoringLab.submitCalibrationDot(proctor.camera)}
+        onCancel={proctoringLab.cancelCalibration}
+      />
     </div>
   );
 }

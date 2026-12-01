@@ -7,15 +7,23 @@ interface WorkflowProps {
   tenantSlug: string;
   adminEmail?: string;
   onFeedback?: (msg: string) => void;
+  mode?: "FULL" | "ASSESSMENTS" | "INTERVIEWS";
 }
 
-export function RecruitmentWorkflowModule({ tenantSlug, adminEmail = "admin@brutallyhired.com", onFeedback }: WorkflowProps) {
+export function RecruitmentWorkflowModule({
+  tenantSlug,
+  adminEmail = "admin@brutallyhired.com",
+  onFeedback,
+  mode = "FULL",
+}: WorkflowProps) {
   const [loading, setLoading] = useState(true);
   const [applications, setApplications] = useState<any[]>([]);
   const [emailLogs, setEmailLogs] = useState<any[]>([]);
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
   const [activeSubView, setActiveSubView] = useState<"PIPELINE" | "EMAILS">("PIPELINE");
-  const [activeRoundTab, setActiveRoundTab] = useState<"R1" | "R2" | "R3">("R1");
+  const [activeRoundTab, setActiveRoundTab] = useState<"R1" | "R2" | "R3">(
+    mode === "INTERVIEWS" ? "R3" : "R1"
+  );
 
   // Filters
   const [filterJob, setFilterJob] = useState("ALL");
@@ -167,29 +175,23 @@ export function RecruitmentWorkflowModule({ tenantSlug, adminEmail = "admin@brut
       {/* Top Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink flex items-center gap-2">
-            <Sparkle size={22} className="text-brand" />
-            End-to-End 3-Round AI Recruitment Workflow
+          <h1 className="text-xl font-bold tracking-tight text-ink flex items-center gap-2">
+            <Sparkle size={20} className="text-brand" />
+            {mode === "ASSESSMENTS"
+              ? "AI Assessment Pipeline (Round 1 & Round 2)"
+              : mode === "INTERVIEWS"
+              ? "Round 3 HR Interviews & Decisions"
+              : "Recruitment Workflow"}
           </h1>
-          <p className="text-sm text-ink-muted mt-0.5">
-            PostgreSQL-backed pipeline: Round 1 Proctored Exam → Round 2 Qwen AI Technical Project → Round 3 Proctored HR Interview
+          <p className="text-xs text-ink-muted mt-0.5">
+            {mode === "ASSESSMENTS"
+              ? "Review Round 1 exams and Round 2 AI practical tasks."
+              : mode === "INTERVIEWS"
+              ? "Manage Round 3 HR interviews and final hiring decisions."
+              : "Round 1 Exam → Round 2 Practical Task → Round 3 HR Interview"}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button
-            variant={activeSubView === "PIPELINE" ? "primary" : "ghost"}
-            size="sm"
-            onClick={() => setActiveSubView("PIPELINE")}
-          >
-            Recruitment Pipeline ({applications.length})
-          </Button>
-          <Button
-            variant={activeSubView === "EMAILS" ? "primary" : "ghost"}
-            size="sm"
-            onClick={() => setActiveSubView("EMAILS")}
-          >
-            <Mail size={14} /> Email History ({emailLogs.length})
-          </Button>
           <Button variant="ghost" size="sm" onClick={() => void fetchPipeline()} loading={loading}>
             Refresh
           </Button>
@@ -220,47 +222,8 @@ export function RecruitmentWorkflowModule({ tenantSlug, adminEmail = "admin@brut
         </div>
       </div>
 
-      {activeSubView === "EMAILS" ? (
-        <div className="card overflow-hidden">
-          <div className="p-4 border-b border-line flex items-center justify-between">
-            <h2 className="font-bold text-base text-ink">Automated Email Delivery & Notification History</h2>
-            <span className="text-xs text-ink-muted">Deduplicated via EmailLog</span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-canvas text-ink-muted uppercase">
-                <tr>
-                  <th className="p-3">Sent At</th>
-                  <th className="p-3">Recipient</th>
-                  <th className="p-3">Template</th>
-                  <th className="p-3">Subject</th>
-                  <th className="p-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line-soft">
-                {emailLogs.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="p-6 text-center text-ink-muted">No automated emails logged yet.</td>
-                  </tr>
-                ) : (
-                  emailLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-canvas/50">
-                      <td className="p-3 whitespace-nowrap text-ink-muted">{new Date(log.sentAt).toLocaleString()}</td>
-                      <td className="p-3 font-medium text-ink">{log.recipient}</td>
-                      <td className="p-3 font-mono text-[11px]">{log.template}</td>
-                      <td className="p-3 text-ink-2">{log.subject}</td>
-                      <td className="p-3">
-                        <span className={clsx("rounded-full px-2 py-0.5 text-[10px] font-bold", log.status === "SENT" ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800")}>
-                          {log.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+      {false && activeSubView === "EMAILS" ? (
+        <div />
       ) : (
         <>
           {/* Filters Bar */}
@@ -427,9 +390,15 @@ export function RecruitmentWorkflowModule({ tenantSlug, adminEmail = "admin@brut
                 {/* Round Tabs */}
                 <div className="flex rounded-xl bg-line-soft p-1 gap-1">
                   {[
-                    { id: "R1", label: "Round 1: Proctored Exam" },
-                    { id: "R2", label: "Round 2: AI Technical Project" },
-                    { id: "R3", label: "Round 3: Proctored HR Interview" },
+                    ...(mode !== "INTERVIEWS"
+                      ? [
+                          { id: "R1", label: "Round 1: Proctored Exam" },
+                          { id: "R2", label: "Round 2: AI Technical Project" },
+                        ]
+                      : []),
+                    ...(mode !== "ASSESSMENTS"
+                      ? [{ id: "R3", label: "Round 3: Proctored HR Interview" }]
+                      : []),
                   ].map((rt) => (
                     <button
                       key={rt.id}

@@ -17,6 +17,11 @@ tenantRoutes.post("/jobs-publish", c.publishJobDirect);
 tenantRoutes.post("/notifications/send-email", c.sendNotificationEmail);
 tenantRoutes.post("/ai-generate-assessment-round", c.aiGenerateAssessmentRound);
 tenantRoutes.post("/ai-evaluate-assignment", c.aiEvaluateAssignment);
+tenantRoutes.post("/ai-evaluate-resume", c.aiEvaluateResume);
+
+// Shared cross-browser Admin & Candidate state sync
+tenantRoutes.get("/admin-state", c.getSharedAdminState);
+tenantRoutes.put("/admin-state", c.saveSharedAdminState);
 
 // Proctoring telemetry management
 tenantRoutes.post("/proctoring/telemetry", c.recordProctoringTelemetry);
@@ -28,6 +33,7 @@ tenantRoutes.post("/interview-slots", c.saveInterviewSlots);
 tenantRoutes.post("/interview-slots/reschedule", c.rescheduleInterviewSlot);
 tenantRoutes.post("/interview-slots/cancel", c.cancelInterviewSlot);
 tenantRoutes.post("/interview-slots/complete", c.completeInterviewSlot);
+tenantRoutes.post("/interview-room-token", c.createInterviewRoomToken);
 
 // End-to-End 3-Round Recruitment Workflow API
 tenantRoutes.get("/workflow/applications", wf.getWorkflowApplications);

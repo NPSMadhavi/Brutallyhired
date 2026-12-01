@@ -513,17 +513,33 @@ const TECHNICAL_QUESTION_BANK = [
 ];
 
 // Helper to synthesize Round 1 MCQs
+function shuffleMcqOptions(options: string[], correctOptionIndex: number): { options: string[]; correctOptionIndex: number } {
+  const indexed = options.map((opt, idx) => ({ opt, isCorrect: idx === correctOptionIndex }));
+  for (let i = indexed.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indexed[i], indexed[j]] = [indexed[j]!, indexed[i]!];
+  }
+  return {
+    options: indexed.map((x) => x.opt),
+    correctOptionIndex: Math.max(0, indexed.findIndex((x) => x.isCorrect)),
+  };
+}
+
 function synthesizeQuestionsForRole(role: string, targetCount: number, existing: McqQuestion[] = []): McqQuestion[] {
-  const result: McqQuestion[] = [...existing];
+  const result: McqQuestion[] = existing.map((q) => {
+    const shuffled = shuffleMcqOptions(q.options || [], q.correctOptionIndex ?? 0);
+    return { ...q, options: shuffled.options, correctOptionIndex: shuffled.correctOptionIndex };
+  });
   let poolIdx = 0;
   while (result.length < targetCount) {
     const template = TECHNICAL_QUESTION_BANK[poolIdx % TECHNICAL_QUESTION_BANK.length]!;
     const qNum = result.length + 1;
+    const shuffled = shuffleMcqOptions(template.options, template.correctOptionIndex);
     result.push({
       id: `mcq-gen-${Date.now()}-${qNum}`,
-      prompt: `[${role}] ${template.prompt}`,
-      options: [...template.options],
-      correctOptionIndex: template.correctOptionIndex,
+      prompt: template.prompt,
+      options: shuffled.options,
+      correctOptionIndex: shuffled.correctOptionIndex,
       points: Math.round(100 / targetCount) || 10,
       difficulty: template.difficulty,
       category: template.topic,
@@ -700,7 +716,7 @@ ${500 + streamLen}
 
 // Generate default 3 assessment rounds
 function getDefaultRounds(jobTitle: string): AssessmentRoundItem[] {
-  const initialFive = synthesizeQuestionsForRole(jobTitle, 5);
+  const initialTwenty = synthesizeQuestionsForRole(jobTitle, 20);
   const initialTask = synthesizePracticalTask(jobTitle, "MEDIUM");
 
   return [
@@ -711,8 +727,8 @@ function getDefaultRounds(jobTitle: string): AssessmentRoundItem[] {
       type: "TECHNICAL_MCQ",
       description: "Technical multiple-choice questions evaluated for foundational concepts, architecture, and syntax.",
       durationMinutes: 45,
-      mcqQuestionCount: 5,
-      mcqQuestions: initialFive,
+      mcqQuestionCount: 20,
+      mcqQuestions: initialTwenty,
       hrReviewStatus: "DRAFT",
       scheduledSlotTime: getDefaultSlotDateTimeString(1, 10),
       autoDispatch30MinBefore: true,
@@ -920,8 +936,8 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       type: "TECHNICAL_MCQ",
       description: "Additional custom assessment round configured for candidate technical evaluation.",
       durationMinutes: 45,
-      mcqQuestionCount: 5,
-      mcqQuestions: synthesizeQuestionsForRole(selectedJob.title, 5),
+      mcqQuestionCount: 20,
+      mcqQuestions: synthesizeQuestionsForRole(selectedJob.title, 20),
       hrReviewStatus: "DRAFT",
       scheduledSlotTime: getDefaultSlotDateTimeString(1, 10),
       autoDispatch30MinBefore: true,
@@ -961,7 +977,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     }
 
     setIsGeneratingAi(true);
-    const targetCount = round.type === "TECHNICAL_MCQ" ? Math.max(1, Number(round.mcqQuestionCount) || 5) : 5;
+    const targetCount = round.type === "TECHNICAL_MCQ" ? Math.max(1, Number(round.mcqQuestionCount) || 20) : 5;
     const taskDifficulty = round.selectedDifficulty || "MEDIUM";
 
     setStatusNotice(
@@ -1457,68 +1473,36 @@ SESSION DETAILS:
     currentRound.practicalTask ||
     synthesizePracticalTask(selectedJob.title, currentRound.selectedDifficulty || "MEDIUM");
 
+  const showDetailedLegacyStudio = false;
+
   return (
-    <div className="space-y-6">
-      {/* ── CONTEXT BAR: JOB DESCRIPTION & CANDIDATE RESUME ── */}
-      <Card className="p-4 sm:p-5 border-brand/20 bg-gradient-to-r from-canvas via-white to-brand/5 shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1">
-            <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
-              Assessment Generation Context (AI Inputs)
-            </span>
-            <div className="flex flex-wrap items-center gap-3">
-              {/* Job Selector */}
-              <div>
-                <span className="text-[11px] font-semibold text-ink-muted block">1. Job Description (JD):</span>
-                <select
-                  value={selectedJob.id}
-                  onChange={(e) => setSelectedJobId(e.target.value)}
-                  className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink shadow-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand cursor-pointer"
-                >
-                  {jobs.map((j) => (
-                    <option key={j.id} value={j.id}>
-                      {j.title} ({j.department || "Technology"})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Candidate Resume Selector */}
-              <div>
-                <span className="text-[11px] font-semibold text-ink-muted block">2. Candidate Resume:</span>
-                <select
-                  value={selectedCandidate.id}
-                  onChange={(e) => setSelectedCandidateId(e.target.value)}
-                  className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-bold text-ink shadow-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand cursor-pointer"
-                >
-                  {applications.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.candidateName} ({a.experience || "Experience CV"})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {statusNotice && (
-              <span className="flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
-                <Check size={14} />
-                {statusNotice}
-              </span>
-            )}
-            <Button variant="ghost" onClick={handleAddRound} className="text-xs font-semibold">
-              <Plus size={14} />
-              <span>Add Round</span>
-            </Button>
-            <Button variant="primary" onClick={handleSaveAllRounds} className="text-xs font-bold">
-              <Check size={14} />
-              <span>Save</span>
-            </Button>
-          </div>
+    <div className="space-y-5">
+      {/* ── GLOBAL COMPANY ROUND CONFIGURATION HEADER ── */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-base font-bold text-ink">Global Hiring Rounds</h2>
+          <p className="text-xs text-ink-muted">
+            Configure your company&apos;s hiring rounds. Round 1 &amp; Round 2 assessments are auto-generated per candidate by AI via the LLM Gateway.
+          </p>
         </div>
-      </Card>
+
+        <div className="flex items-center gap-2">
+          {statusNotice && (
+            <span className="flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
+              <Check size={14} />
+              {statusNotice}
+            </span>
+          )}
+          <Button variant="ghost" onClick={handleAddRound} className="text-xs font-semibold">
+            <Plus size={14} />
+            <span>Add Round</span>
+          </Button>
+          <Button variant="primary" onClick={handleSaveAllRounds} className="text-xs font-bold">
+            <Check size={14} />
+            <span>Save</span>
+          </Button>
+        </div>
+      </div>
 
       {/* ── ROUNDS TABS HEADER (Directly Editable Names & Status) ── */}
       <div className="flex items-center justify-between border-b border-line overflow-x-auto">
@@ -1575,6 +1559,160 @@ SESSION DETAILS:
       {/* ── ACTIVE ROUND WORKSPACE ── */}
       {currentRound && (
         <div className="space-y-6">
+          {/* Clean Minimal Global Round Configuration Card */}
+          <Card className="p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-line pb-4">
+              <div className="flex-1 space-y-1.5">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-ink-muted block">
+                  Round Name
+                </label>
+                <input
+                  type="text"
+                  value={currentRound.name}
+                  onChange={(e) => handleUpdateRound(currentRound.id, { name: e.target.value })}
+                  className="w-full max-w-md font-display text-base font-bold text-ink rounded-xl border border-line bg-surface px-3.5 py-2 focus:border-brand focus:outline-none"
+                  placeholder="Enter round name..."
+                />
+              </div>
+
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-ink-muted block">
+                    Format
+                  </label>
+                  <select
+                    value={currentRound.type}
+                    onChange={(e) =>
+                      handleUpdateRound(currentRound.id, {
+                        type: e.target.value as AssessmentRoundType,
+                      })
+                    }
+                    className="rounded-xl border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink focus:border-brand focus:outline-none cursor-pointer"
+                  >
+                    <option value="TECHNICAL_MCQ">AI Auto-Generated MCQ</option>
+                    <option value="LIVE_CODING">AI Auto-Generated Practical Task</option>
+                    <option value="MANAGERIAL">Human LiveKit Interview</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-ink-muted block">
+                    Duration (mins)
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={240}
+                    value={currentRound.durationMinutes}
+                    onChange={(e) =>
+                      handleUpdateRound(currentRound.id, {
+                        durationMinutes: Math.max(10, Number(e.target.value) || 45),
+                      })
+                    }
+                    className="w-24 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-bold text-ink focus:border-brand focus:outline-none"
+                  />
+                </div>
+
+                {rounds.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteRound(currentRound.id)}
+                    className="rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 p-2 text-rose-700 transition-colors cursor-pointer"
+                    title="Remove round"
+                  >
+                    <Trash size={15} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-ink-muted block">
+                Round Description &amp; Candidate Instructions
+              </label>
+              <textarea
+                rows={3}
+                value={currentRound.description || ""}
+                onChange={(e) => handleUpdateRound(currentRound.id, { description: e.target.value })}
+                placeholder="Short description of what this round evaluates..."
+                className="w-full rounded-xl border border-line bg-surface p-3 text-xs leading-relaxed text-ink focus:border-brand focus:outline-none"
+              />
+            </div>
+
+            {currentRound.type === "TECHNICAL_MCQ" && (
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-xl border border-line bg-canvas/50 p-4">
+                <div className="flex items-start gap-2.5 text-xs text-ink-2">
+                  <Sparkle size={16} className="text-brand shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="text-ink block">Automatic AI Question Generation (LLM Gateway)</strong>
+                    <span className="text-ink-muted">
+                      Questions are generated automatically per candidate from the job description &amp; candidate skills. Generated Q&amp;A and actual answers appear in Candidate Review after submission.
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs font-semibold text-ink-muted">Questions:</span>
+                  <input
+                    type="number"
+                    min={5}
+                    max={50}
+                    value={currentRound.mcqQuestionCount}
+                    onChange={(e) =>
+                      handleUpdateRound(currentRound.id, {
+                        mcqQuestionCount: Math.max(5, Math.min(50, Number(e.target.value) || 20)),
+                      })
+                    }
+                    className="w-20 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-bold text-ink focus:border-brand focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {currentRound.type === "LIVE_CODING" && (
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-xl border border-line bg-canvas/50 p-4">
+                <div className="flex items-start gap-2.5 text-xs text-ink-2">
+                  <Sparkle size={16} className="text-brand shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="text-ink block">Automatic AI Practical Task (LLM Gateway)</strong>
+                    <span className="text-ink-muted">
+                      Tasks are generated automatically from the JD &amp; skills. Candidate shares entire screen for IDE/DB work with multi-person, object &amp; port detection.
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs font-semibold text-ink-muted">Difficulty:</span>
+                  <select
+                    value={currentRound.selectedDifficulty || "MEDIUM"}
+                    onChange={(e) =>
+                      handleUpdateRound(currentRound.id, {
+                        selectedDifficulty: e.target.value as "EASY" | "MEDIUM" | "HARD",
+                      })
+                    }
+                    className="rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-bold text-ink focus:border-brand focus:outline-none cursor-pointer"
+                  >
+                    <option value="EASY">Easy</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="HARD">Hard</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {(currentRound.type === "MANAGERIAL" || currentRound.type === "CUSTOM") && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-line bg-canvas/50 p-4 text-xs text-ink-2">
+                <Video size={16} className="text-brand shrink-0 mt-0.5" />
+                <div>
+                  <strong className="text-ink block">Human-Conducted LiveKit Interview (Round 3 / HR &amp; Approval)</strong>
+                  <span className="text-ink-muted">
+                    Conducted live in the LiveKit Video Room by HR / Hiring Manager. After approval, HR sets CTC and generates the offer letter.
+                  </span>
+                </div>
+              </div>
+            )}
+          </Card>
+
+          {showDetailedLegacyStudio && (
+          <>
           {/* Round Header & Editable Name */}
           <Card className="p-4 sm:p-5 space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-3">
@@ -1701,7 +1839,7 @@ SESSION DETAILS:
                         type="number"
                         min="1"
                         max="100"
-                        value={currentRound.mcqQuestionCount || 5}
+                        value={currentRound.mcqQuestionCount || 20}
                         onChange={(e) =>
                           handleUpdateRound(currentRound.id, {
                             mcqQuestionCount: Math.max(1, Number(e.target.value)),
@@ -1755,7 +1893,7 @@ SESSION DETAILS:
                     <Sparkle size={14} />
                     <span>
                       {currentRound.type === "TECHNICAL_MCQ"
-                        ? `Generate ${currentRound.mcqQuestionCount || 5} MCQs with AI`
+                        ? `Generate ${currentRound.mcqQuestionCount || 20} MCQs with AI`
                         : `Generate ${currentRound.selectedDifficulty || "Medium"} Task with AI`}
                     </span>
                   </Button>
@@ -2950,6 +3088,8 @@ SESSION DETAILS:
               </Button>
             </div>
           </div>
+          </>
+          )}
         </div>
       )}
     </div>

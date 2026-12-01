@@ -216,7 +216,8 @@ export function ApplicationsListPage() {
                     {job.title}
                   </h3>
                   <p className="line-clamp-2 text-[13px] leading-relaxed text-ink-3">
-                    {job.summary || `Join ${tenant.name} as a ${job.title}. We offer competitive compensation and great growth potential.`}
+                    {(job.summary ? job.summary.replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim() : "") ||
+                      `Join ${tenant.name} as a ${job.title}. We offer competitive compensation and great growth potential.`}
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                     <span>{job.location || "Hybrid / Remote"}</span>

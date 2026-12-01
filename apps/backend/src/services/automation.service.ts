@@ -87,9 +87,10 @@ export interface ScreeningEvaluationResult {
 export async function evaluateScreeningAndAutomate(
   applicationId: string,
   answers: ScreeningAnswerInput[],
+  screeningThreshold = 70,
 ): Promise<{
   evaluation: ScreeningEvaluationResult;
-  slotBookingUrl?: string;
+  assessmentUrl?: string;
 }> {
   const app = await prisma.application.findUniqueOrThrow({
     where: { id: applicationId },
@@ -128,6 +129,12 @@ export async function evaluateScreeningAndAutomate(
         deterministicFlags.push(`Expected CTC cannot be 0.`);
         continue;
       }
+      if (typeof (a as any).maxExpectedValue === "number" && (a as any).maxExpectedValue > 0 && val > (a as any).maxExpectedValue) {
+        deterministicFlags.push(
+          `Direct Rejection: Expected value (${val} LPA) exceeds the configured maximum limit (${(a as any).maxExpectedValue} LPA).`,
+        );
+        continue;
+      }
     }
 
     // MCQ / YES_NO check
@@ -150,9 +157,13 @@ export async function evaluateScreeningAndAutomate(
   }
 
   const deterministicScore = totalPts > 0 ? Math.round((earnedPts / totalPts) * 100) : 100;
+  const belowThreshold = deterministicScore < screeningThreshold;
+  if (belowThreshold && deterministicFlags.length === 0) {
+    deterministicFlags.push(`Screening score (${deterministicScore}/100) did not meet the required threshold (${screeningThreshold}/100).`);
+  }
 
   // 2. Call Ubuntu Ollama LLM (qwen3.5:9b) to validate & explain suitability
-  let aiDecision: "SHORTLISTED" | "ON_HOLD" = deterministicFlags.length > 0 || deterministicScore < 70 ? "ON_HOLD" : "SHORTLISTED";
+  let aiDecision: "SHORTLISTED" | "ON_HOLD" = deterministicFlags.length > 0 || belowThreshold ? "ON_HOLD" : "SHORTLISTED";
   let aiScore = deterministicScore;
   let aiReason =
     deterministicFlags.length > 0
@@ -161,7 +172,17 @@ export async function evaluateScreeningAndAutomate(
   let flaggedItems = [...deterministicFlags];
   let evaluatedModel = "deterministic-validator";
 
-  if (aiEnabled && env.AI_BASE_URL) {
+  const hasOpenEndedAnswers = answers.some(
+    (a) => a.type !== "MCQ" && a.type !== "YES_NO" && typeof a.correctOptionIndex !== "number" &&
+      !(a.prompt || "").toLowerCase().includes("ctc") &&
+      !(a.prompt || "").toLowerCase().includes("salary") &&
+      !(a.prompt || "").toLowerCase().includes("compensation") &&
+      !(a.prompt || "").toLowerCase().includes("notice") &&
+      !(a.prompt || "").toLowerCase().includes("experience") &&
+      !(a.prompt || "").toLowerCase().includes("comfortable")
+  );
+
+  if (aiEnabled && env.AI_BASE_URL && hasOpenEndedAnswers) {
     try {
       const summaryParsed = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
       const qaText = answers.map((a, i) => `${i + 1}. Q: ${a.prompt}\n   A: ${a.answer}`).join("\n");
@@ -193,7 +214,7 @@ Respond ONLY with valid JSON:
         message: prompt,
         systemPrompt: "You are a strict HR Screening Validator. Output ONLY valid JSON.",
         temperature: 0,
-        timeoutMs: 30_000,
+        timeoutMs: 4_500,
       });
 
       if (parsed && (parsed.decision === "SHORTLISTED" || parsed.decision === "ON_HOLD")) {
@@ -227,34 +248,41 @@ Respond ONLY with valid JSON:
     evaluatedModel,
   };
 
-  // 3. Persist result & trigger automated next action
-  if (aiDecision === "ON_HOLD") {
+  const ctcCapExceeded = answers.some((a: any) => {
+    if (typeof a.maxExpectedValue !== "number" || a.maxExpectedValue <= 0) return false;
+    const m = String(a.answer || "").match(/-?\d+(?:\.\d+)?/);
+    return m ? parseFloat(m[0]) > a.maxExpectedValue : false;
+  });
+
+  // 3. Persist result & trigger automated next action (ON_HOLD + official email on threshold/criteria failure)
+  if (aiDecision === "ON_HOLD" || ctcCapExceeded || belowThreshold) {
+    const holdReasonText = aiReason;
     await prisma.application.update({
       where: { id: app.id },
       data: {
         stage: "ON_HOLD",
-        holdReason: aiReason,
-        screeningResult: { ...evaluation, answers, evaluatedAt: new Date().toISOString() } as unknown as Prisma.InputJsonValue,
+        holdReason: holdReasonText,
+        screeningResult: { ...evaluation, decision: "ON_HOLD", answers, evaluatedAt: new Date().toISOString() } as unknown as Prisma.InputJsonValue,
       },
     });
 
-    await internalEvent(app.id, "on_hold", { reason: aiReason, score: aiScore, flaggedItems }, app.userId);
+    await internalEvent(app.id, "on_hold", { reason: holdReasonText, score: aiScore, flaggedItems }, app.userId);
 
-    await sendTrackedTemplate({
+    void sendTrackedTemplate({
       tenantId: app.tenantId,
       applicationId: app.id,
       to: app.user.email,
       template: "screening_on_hold",
       tenant: app.tenant,
-      vars: { jobTitle: app.job.title, reason: aiReason },
+      vars: { jobTitle: app.job.title, reason: holdReasonText },
       path: `/${app.tenant.slug}/applications/${app.id}`,
       dedupKey: `screening-hold-${app.id}-${aiScore}`,
-    });
+    }).catch((err) => logger.warn({ err, applicationId: app.id }, "Background hold email failed"));
 
-    return { evaluation };
+    return { evaluation: { ...evaluation, decision: "ON_HOLD" } };
   }
 
-  // SHORTLISTED -> Ensure interview slots exist & send slot booking link email automatically!
+  // SHORTLISTED -> Automatically create Round 1 AssessmentInvite & generate 30 AI questions via gateway (no HR involvement)
   await prisma.application.update({
     where: { id: app.id },
     data: {
@@ -266,41 +294,51 @@ Respond ONLY with valid JSON:
 
   await internalEvent(app.id, "shortlisted", { score: aiScore, reason: aiReason }, app.userId);
 
-  await ensureDefaultRound1Slots(app.tenant.slug, app.jobId, app.job.title);
-
-  // Create Round 1 InterviewRound in AWAITING_BOOKING state if missing
-  const existingR1 = await prisma.interviewRound.findFirst({
-    where: { applicationId: app.id, sequence: 1 },
+  let invite = await prisma.assessmentInvite.findFirst({
+    where: { applicationId: app.id, roundNumber: 1 },
+    orderBy: { createdAt: "desc" },
   });
-  if (!existingR1) {
-    await prisma.interviewRound.create({
+  if (!invite) {
+    const placeholderTemplate = await prisma.assessmentTemplate.create({
+      data: {
+        tenantId: app.tenantId,
+        title: `Round 1: ${app.job.title} Technical Assessment`,
+        description: "AI-generated 30-question technical assessment tailored to candidate skills, experience, and job description.",
+        durationMinutes: 45,
+        proctored: true,
+        topics: [app.job.title],
+      },
+    });
+    invite = await prisma.assessmentInvite.create({
       data: {
         applicationId: app.id,
-        sequence: 1,
-        title: "Round 1: Proctored Technical Assessment",
-        description: "Select your preferred Round 1 slot. AI-generated technical questions will be emailed 1 hour before your slot.",
-        durationMinutes: 60,
-        status: "AWAITING_BOOKING",
-        roomName: `bh-r1-${app.id.slice(-8)}-${crypto.randomBytes(3).toString("hex")}`,
+        templateId: placeholderTemplate.id,
+        roundNumber: 1,
+        dueAt: new Date(Date.now() + 72 * 3600 * 1000),
+        status: "INVITED",
       },
     });
   }
 
-  const slotBookingPath = `/${app.tenant.slug}/applications/${app.id}/interviews`;
-  await sendTrackedTemplate({
+  void ensureRound1QuestionsGenerated(invite.id, 30).catch((err) =>
+    logger.warn({ err, inviteId: invite.id }, "Background Round 1 30-question AI generation failed"),
+  );
+
+  const assessmentPath = `/${app.tenant.slug}/applications/${app.id}/assessments/${invite.id}`;
+  void sendTrackedTemplate({
     tenantId: app.tenantId,
     applicationId: app.id,
     to: app.user.email,
-    template: "slot_booking_invited",
+    template: "shortlisted",
     tenant: app.tenant,
     vars: { jobTitle: app.job.title },
-    path: slotBookingPath,
-    dedupKey: `r1-slot-invite-${app.id}`,
-  });
+    path: assessmentPath,
+    dedupKey: `r1-shortlist-invite-${app.id}`,
+  }).catch((err) => logger.warn({ err, applicationId: app.id }, "Background shortlist email failed"));
 
   return {
     evaluation,
-    slotBookingUrl: `${env.WEB_ORIGIN}${slotBookingPath}`,
+    assessmentUrl: `${env.WEB_ORIGIN}${assessmentPath}`,
   };
 }
 
@@ -389,6 +427,7 @@ export async function bookRound1SlotAndSchedule(
     startTime?: string;
     endTime?: string;
     startsAtIso?: string;
+    isoStart?: string;
     endsAtIso?: string;
   },
 ) {
@@ -397,12 +436,15 @@ export async function bookRound1SlotAndSchedule(
     include: { user: true, job: true, tenant: true },
   });
 
-  const startsAt = slotInput.startsAtIso
-    ? new Date(slotInput.startsAtIso)
+  const rawStartIso = slotInput.startsAtIso || slotInput.isoStart;
+  const startsAt = rawStartIso
+    ? new Date(rawStartIso)
     : new Date(`${slotInput.date}T${slotInput.startTime || "10:00"}:00`);
   const endsAt = slotInput.endsAtIso
     ? new Date(slotInput.endsAtIso)
-    : new Date(startsAt.getTime() + 60 * 60_000);
+    : slotInput.date && slotInput.endTime
+      ? new Date(`${slotInput.date}T${slotInput.endTime}:00`)
+      : new Date(startsAt.getTime() + 60 * 60_000);
 
   // 1. Update InterviewRound (sequence 1) + InterviewSlot in PostgreSQL
   let round = await prisma.interviewRound.findFirst({
@@ -539,11 +581,14 @@ export async function bookRound1SlotAndSchedule(
     data: {
       roundId: round.id,
       roundTitle: round.title,
-      startsAt: startsAt.toLocaleString(),
+      startsAt: startsAt.toISOString(),
     },
   });
 
-  // 4. Immediately check if the booked slot is already within 1 hour -> generate & send Round 1 questions right now!
+  // 4. Immediately pre-generate 20 Round 1 questions before the exam starts, and dispatch email if within 1 hour
+  void ensureRound1QuestionsGenerated(invite.id, 20).catch((err) =>
+    logger.warn({ err, inviteId: invite.id }, "Background Round 1 question pre-generation failed"),
+  );
   const dispatchedNow = await dispatchRound1IfWithinWindow(invite.id);
 
   return {
@@ -553,6 +598,53 @@ export async function bookRound1SlotAndSchedule(
     scheduledEnd: endsAt.toISOString(),
     dispatchedNow,
   };
+}
+
+/**
+ * Ensures 20 Round 1 questions are generated and persisted on the AssessmentTemplate BEFORE the exam starts.
+ */
+export async function ensureRound1QuestionsGenerated(inviteId: string, count = 30): Promise<void> {
+  const invite = await prisma.assessmentInvite.findUnique({
+    where: { id: inviteId },
+    include: {
+      template: { include: { questions: true } },
+      application: { include: { user: true, job: true } },
+    },
+  });
+  if (!invite || invite.template.questions.length > 0) return;
+
+  const app = invite.application;
+  const summaryParsed = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
+  const generated = await generateCandidateAssessmentQuestions({
+    jobTitle: app.job.title,
+    jobDescription: app.job.summary,
+    candidateName: app.user.displayName || app.user.email,
+    candidateSkills: summaryParsed.success ? summaryParsed.data.skills : [],
+    candidateExperience: summaryParsed.success ? summaryParsed.data.totalExperience : undefined,
+    candidateRole: summaryParsed.success ? summaryParsed.data.currentRole : undefined,
+    count,
+  });
+
+  if (generated && generated.questions.length > 0) {
+    await prisma.assessmentTemplate.update({
+      where: { id: invite.templateId },
+      data: {
+        title: generated.title,
+        topics: generated.topics,
+        durationMinutes: generated.durationMinutes,
+        questions: {
+          create: generated.questions.map((q, idx) => ({
+            order: idx + 1,
+            type: "SINGLE_CHOICE",
+            prompt: q.prompt,
+            options: q.options,
+            correct: [q.correctOptionIndex],
+            points: q.points || 20,
+          })),
+        },
+      },
+    });
+  }
 }
 
 /**
@@ -581,41 +673,9 @@ export async function dispatchRound1IfWithinWindow(inviteId: string): Promise<bo
   }
 
   const app = invite.application;
-  const summaryParsed = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
 
-  // Auto-generate questions with Ubuntu Ollama LLM (qwen3.5:9b) if template doesn't have questions yet
-  if (invite.template.questions.length === 0) {
-    const generated = await generateCandidateAssessmentQuestions({
-      jobTitle: app.job.title,
-      jobDescription: app.job.summary,
-      candidateName: app.user.displayName || app.user.email,
-      candidateSkills: summaryParsed.success ? summaryParsed.data.skills : [],
-      candidateExperience: summaryParsed.success ? summaryParsed.data.totalExperience : undefined,
-      candidateRole: summaryParsed.success ? summaryParsed.data.currentRole : undefined,
-      count: 5,
-    });
-
-    if (generated && generated.questions.length > 0) {
-      await prisma.assessmentTemplate.update({
-        where: { id: invite.templateId },
-        data: {
-          title: generated.title,
-          topics: generated.topics,
-          durationMinutes: generated.durationMinutes,
-          questions: {
-            create: generated.questions.map((q, idx) => ({
-              order: idx + 1,
-              type: "SINGLE_CHOICE",
-              prompt: q.prompt,
-              options: q.options,
-              correct: [q.correctOptionIndex],
-              points: q.points || 20,
-            })),
-          },
-        },
-      });
-    }
-  }
+  // Ensure 20 questions are generated before sending/starting exam
+  await ensureRound1QuestionsGenerated(invite.id, 20);
 
   await prisma.assessmentInvite.update({
     where: { id: invite.id },

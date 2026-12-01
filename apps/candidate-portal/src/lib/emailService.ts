@@ -74,11 +74,11 @@ export async function sendEmailNotification({
   switch (stage) {
     case "SHORTLISTED":
       templateKey = "shortlisted";
-      subject = subject || `Shortlisted for ${jobTitle} — Brutallyhired`;
+      subject = subject || `Shortlisted for ${jobTitle} — Talentra AI`;
       heading = heading || `Congratulations!`;
       body =
         body ||
-        `Dear ${recipientName},\n\nCongratulations!\n\nWe are pleased to inform you that you have been shortlisted for the ${jobTitle} position at Brutallyhired based on our initial review of your application.\n\nYour profile has been selected to proceed to the next stage of our recruitment process.\n\nOur recruitment team will contact you shortly with the details of your First Round Interview, including the interview date, time, and other relevant instructions.\n\nWe appreciate your interest in joining our organization and look forward to connecting with you.\n\nBest Regards,\nHR Recruitment Team\nBrutallyhired`;
+        `Dear ${recipientName},\n\nCongratulations!\n\nWe are pleased to inform you that you have been shortlisted for the ${jobTitle} position at Talentra AI based on our initial review of your application.\n\nYour profile has been selected to proceed to the next stage of our recruitment process.\n\nOur recruitment team will contact you shortly with the details of your First Round Interview, including the interview date, time, and other relevant instructions.\n\nWe appreciate your interest in joining our organization and look forward to connecting with you.\n\nBest Regards,\nHR Recruitment Team\nTalentra AI`;
       break;
 
     case "ASSESSMENT":
@@ -87,7 +87,7 @@ export async function sendEmailNotification({
       heading = heading || `Congratulations ${recipientName}, you've been shortlisted!`;
       body =
         body ||
-        `We are impressed by your background and are pleased to invite you to the next stage for the ${jobTitle} opening at Brutallyhired. Please complete your proctored assessment before the deadline. It takes 45 minutes once you begin.`;
+        `We are impressed by your background and are pleased to invite you to the next stage for the ${jobTitle} opening at Talentra AI. Please complete your proctored assessment before the deadline. It takes 45 minutes once you begin.`;
       break;
 
     case "TEST_SUBMITTED":
@@ -96,7 +96,7 @@ export async function sendEmailNotification({
       heading = heading || `Practical Assessment Submitted Successfully`;
       body =
         body ||
-        `Thank you ${recipientName}! Your practical assessment for the ${jobTitle} opening at Brutallyhired has been received and submitted for HR review. Our hiring panel is reviewing your answers and telemetry. You will receive an update once your submission is reviewed.`;
+        `Thank you ${recipientName}! Your practical assessment for the ${jobTitle} opening at Talentra AI has been received and submitted for HR review. Our hiring panel is reviewing your answers and telemetry. You will receive an update once your submission is reviewed.`;
       break;
 
     case "INTERVIEW":
@@ -118,25 +118,25 @@ export async function sendEmailNotification({
 
     case "OFFER":
       templateKey = "offer_sent";
-      subject = subject || `You have an offer from Brutallyhired — ${jobTitle}`;
+      subject = subject || `You have an offer from Talentra AI — ${jobTitle}`;
       heading = heading || `Official Job Offer: ${jobTitle}`;
       body =
         body ||
-        `We are thrilled to offer you the position of ${jobTitle} at Brutallyhired! Your exceptional performance across all screening and technical rounds was remarkable. Please review the formal terms, compensation structure, and sign your offer letter in the candidate portal.`;
+        `We are thrilled to offer you the position of ${jobTitle} at Talentra AI! Your exceptional performance across all screening and technical rounds was remarkable. Please review the formal terms, compensation structure, and sign your offer letter in the candidate portal.`;
       break;
 
     case "HIRED":
       templateKey = "hired";
-      subject = subject || `Welcome to the team — ${jobTitle} at Brutallyhired`;
+      subject = subject || `Welcome to the team — ${jobTitle} at Talentra AI`;
       heading = heading || `Welcome Aboard, ${recipientName}!`;
       body =
         body ||
-        `Congratulations! Your signed offer letter has been processed. We could not be more excited to welcome you to Brutallyhired. Next up: Complete your onboarding checklist and get ready for Day 1!`;
+        `Congratulations! Your signed offer letter has been processed. We could not be more excited to welcome you to Talentra AI. Next up: Complete your onboarding checklist and get ready for Day 1!`;
       break;
 
     case "REJECTED":
       templateKey = "offer_rejected";
-      subject = subject || `Application Update: ${jobTitle} — Brutallyhired`;
+      subject = subject || `Application Update: ${jobTitle} — Talentra AI`;
       heading = heading || `Application Status Update`;
       body =
         body ||
@@ -166,6 +166,7 @@ export async function sendEmailNotification({
   };
 
   // Attempt real backend email dispatch via Nodemailer
+  let delivered = false;
   try {
     const res = await fetch(`/api/t/${tenantSlug}/notifications/send-email`, {
       method: "POST",
@@ -190,14 +191,18 @@ export async function sendEmailNotification({
         customBody: body,
       }),
     });
-    if (!res.ok) {
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      delivered = data?.ok !== false;
+    } else {
       const errText = await res.text().catch(() => "");
-      console.warn("Backend email dispatch returned non-200:", res.status, errText);
+      console.error("Backend email dispatch failed:", res.status, errText);
     }
   } catch (err) {
-    console.warn("Backend email dispatch note:", err);
+    console.error("Backend email dispatch error:", err);
   }
 
+  record.status = delivered ? "DELIVERED" : "QUEUED";
   saveSentEmail(record);
   return record;
 }

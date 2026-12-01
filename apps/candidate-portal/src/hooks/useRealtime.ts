@@ -10,14 +10,18 @@ import { closeSocket, getSocket } from "@/lib/socket";
 export function useRealtime(slug: string, enabled: boolean) {
   const qc = useQueryClient();
   const toast = useToast();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   useEffect(() => {
     if (!enabled) return;
     const socket = getSocket();
     const onNotification = (p: { tenantSlug: string; notification: NotificationDto }) => {
       if (p.tenantSlug !== slug) return;
       invalidateApplication(qc, slug, p.notification.applicationId ?? undefined);
-      toast(t("realtime.newUpdate", { title: t(`events.${p.notification.type}.title`) }));
+      const key = `events.${p.notification.type}.title`;
+      const eventTitle = i18n.exists(key)
+        ? t(key)
+        : p.notification.type.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      toast(t("realtime.newUpdate", { title: eventTitle }));
     };
     const onUpdated = (p: { tenantSlug: string; applicationId: string }) => {
       if (p.tenantSlug === slug) invalidateApplication(qc, slug, p.applicationId);

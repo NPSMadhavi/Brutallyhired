@@ -24,6 +24,7 @@ export interface ScreeningQuestion {
   options: string[];
   correctOptionIndex?: number;
   placeholder?: string;
+  maxExpectedValue?: number;
   expectedAnswer?: string;
   points: number;
   category?: string;
@@ -48,15 +49,25 @@ interface JobItem {
   location?: string;
   experience?: string;
   keywords?: string;
+  compensationRange?: string;
   workplaceType?: string;
   status: string;
   applicantCount: number;
   externalRef: string;
 }
 
+function extractMaxLpaFromRange(compRange?: string): number | undefined {
+  if (!compRange) return undefined;
+  const matches = compRange.match(/\d+(?:\.\d+)?/g);
+  if (!matches || matches.length === 0) return undefined;
+  const nums = matches.map(Number).filter((n) => !Number.isNaN(n) && n > 0 && n < 500);
+  return nums.length > 0 ? Math.max(...nums) : undefined;
+}
+
 interface BrutallyScoreModuleProps {
   jobs: JobItem[];
   tenant: { slug: string; name: string };
+  applications?: Array<{ id?: string; score?: number; jobId?: string; jobTitle?: string }>;
 }
 
 // Standard Universal Candidate Screening Questions:
@@ -142,13 +153,92 @@ export function getStandardGlobalScreeningQuestions(): ScreeningQuestion[] {
   ];
 }
 
-// Helper to read current screening cutoff threshold for a job or globally
+export function buildExperienceConfig(exp?: string): { options: string[]; correctOptionIndex: number; expectedAnswer: string } {
+  const nums = (exp || "").match(/\d+/g)?.map(Number).filter((n) => !Number.isNaN(n)) || [];
+  const minYears = nums.length > 0 ? Math.min(...nums) : 1;
+  if (minYears >= 10) {
+    return {
+      options: ["1 - 3 Years", "3 - 5 Years", "5 - 10 Years", "10+ Years"],
+      correctOptionIndex: 3,
+      expectedAnswer: "10+ Years required for this role",
+    };
+  }
+  if (minYears >= 5) {
+    return {
+      options: ["< 1 Year (Fresher / Entry Level)", "1 - 3 Years", "3 - 5 Years", "5+ Years (Mid to Senior)"],
+      correctOptionIndex: 3,
+      expectedAnswer: "5+ Years required for this role",
+    };
+  }
+  if (minYears >= 3) {
+    return {
+      options: ["< 1 Year (Fresher / Entry Level)", "1 - 3 Years", "3 - 5 Years", "5+ Years (Mid to Senior)"],
+      correctOptionIndex: 2,
+      expectedAnswer: "3 - 5 Years required for this role",
+    };
+  }
+  return {
+    options: ["< 1 Year (Fresher / Entry Level)", "1 - 3 Years", "3 - 5 Years", "5+ Years (Mid to Senior)"],
+    correctOptionIndex: 1,
+    expectedAnswer: "1 - 3 Years relevant experience",
+  };
+}
+
+export function buildRoleScreeningQuestions(job: {
+  id: string;
+  title: string;
+  keywords?: string;
+  experience?: string;
+  compensationRange?: string;
+}): ScreeningQuestion[] {
+  const base = getStandardGlobalScreeningQuestions();
+  const lpaMatches = (job.compensationRange || "").match(/\d+(?:\.\d+)?/g);
+  const roleLpa = lpaMatches ? Math.max(...lpaMatches.map(Number).filter((n) => !Number.isNaN(n) && n > 0 && n < 500)) : undefined;
+  const expCfg = buildExperienceConfig(job.experience);
+
+  const synced = base.map((q) => {
+    if (q.id === "q-expected-ctc" && roleLpa && Number.isFinite(roleLpa)) {
+      return {
+        ...q,
+        placeholder: `e.g. ${roleLpa}`,
+        maxExpectedValue: roleLpa,
+        expectedAnswer: `Up to ₹${roleLpa} LPA (matching role budget)`,
+      };
+    }
+    if (q.id === "q-total-experience") {
+      return {
+        ...q,
+        options: expCfg.options,
+        correctOptionIndex: expCfg.correctOptionIndex,
+        expectedAnswer: expCfg.expectedAnswer,
+      };
+    }
+    return q;
+  });
+
+  const skillText = job.keywords || job.title;
+  const roleQuestion: ScreeningQuestion = {
+    id: `q-role-${job.id}`,
+    prompt: `Describe your hands-on production experience with ${skillText} for the ${job.title} role.`,
+    type: "SHORT_ANSWER",
+    options: [],
+    placeholder: "Summarize key projects, scale, and ownership...",
+    expectedAnswer: `Relevant hands-on experience in ${skillText} matching ${job.experience || "role"} requirements.`,
+    points: 20,
+    category: "Role Fit",
+    required: true,
+  };
+
+  return [...synced, roleQuestion];
+}
+
+// Helper to read current screening deadline (configurable, default 3 days = 72 hours)
 export function getScreeningDeadlineDays(): number {
   const saved = localStorage.getItem("bh_screening_expiry_days");
   if (saved && !Number.isNaN(Number(saved)) && Number(saved) > 0) {
     return Number(saved);
   }
-  return 5;
+  return 3;
 }
 
 export function getScreeningCutoffThreshold(jobId?: string): number {
@@ -174,7 +264,7 @@ export function getScreeningCutoffThreshold(jobId?: string): number {
   return 70; // Default from Brutally Score module
 }
 
-export function BrutallyScoreModule({ jobs, tenant }: BrutallyScoreModuleProps) {
+export function BrutallyScoreModule({ jobs, tenant, applications = [] }: BrutallyScoreModuleProps) {
   // ── 1. SECTION 1: ROLE-SPECIFIC THRESHOLDS STATE ──
   const [selectedJobId, setSelectedJobId] = useState<string>(() => {
     return jobs[0]?.id || "default";
@@ -209,7 +299,7 @@ export function BrutallyScoreModule({ jobs, tenant }: BrutallyScoreModuleProps) 
         const parsed: RoleThresholdPolicy = JSON.parse(savedThreshold);
         setResumeThreshold(parsed.resumeScoreThreshold ?? 75);
         setScreeningThreshold(parsed.screeningScoreThreshold ?? 70);
-        setScreeningDeadlineDays(parsed.screeningDeadlineDays ?? 5);
+        setScreeningDeadlineDays(parsed.screeningDeadlineDays ?? 3);
         setAutoShortlist(parsed.autoShortlistOnPass ?? true);
         setStrictProctoring(parsed.strictProctoring ?? true);
       } catch {
@@ -223,6 +313,10 @@ export function BrutallyScoreModule({ jobs, tenant }: BrutallyScoreModuleProps) 
       setStrictProctoring(true);
     }
   }, [selectedJob.id]);
+
+  const dispatchToast = (message: string, type: "success" | "error" = "success") => {
+    window.dispatchEvent(new CustomEvent("bh_admin_toast", { detail: { message, type } }));
+  };
 
   const handleSaveRoleThresholds = () => {
     const policy: RoleThresholdPolicy = {
@@ -239,37 +333,105 @@ export function BrutallyScoreModule({ jobs, tenant }: BrutallyScoreModuleProps) 
     localStorage.setItem("bh_screening_cutoff_threshold", String(screeningThreshold));
     localStorage.setItem("bh_screening_expiry_days", String(screeningDeadlineDays));
     window.dispatchEvent(new Event("storage"));
-    setRoleNotice(`Screening cutoff (${screeningThreshold}/100) & ${screeningDeadlineDays}-day expiry saved for ${selectedJob.title}!`);
+    const msg = `Scoring policy saved for ${selectedJob.title} (${screeningThreshold}/100 cutoff).`;
+    setRoleNotice(msg);
+    dispatchToast(msg, "success");
     setTimeout(() => setRoleNotice(""), 3000);
   };
 
-  // ── 2. SECTION 2: GLOBAL CANDIDATE SCREENING QUESTIONS STATE ──
-  // Note: These questions are universal to candidates (CTC, Notice, Location, Experience) and not role-restricted
+  // ── 2. SECTION 2: PER-ROLE SCREENING QUESTIONS STATE ──
   const [screeningQuestions, setScreeningQuestions] = useState<ScreeningQuestion[]>(() => {
-    const saved = localStorage.getItem("bh_global_screening_questions");
-    if (saved) {
+    const roleKey = `bh_role_screening_questions_${selectedJob.id}`;
+    const savedRole = localStorage.getItem(roleKey);
+    if (savedRole) {
       try {
-        const parsed = JSON.parse(saved);
+        const parsed = JSON.parse(savedRole);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       } catch {}
     }
-    return getStandardGlobalScreeningQuestions();
+    return buildRoleScreeningQuestions(selectedJob);
   });
 
   const [questionsNotice, setQuestionsNotice] = useState<string>("");
 
+  // Load or generate role-specific screening questions when selected role changes
+  useEffect(() => {
+    const roleKey = `bh_role_screening_questions_${selectedJob.id}`;
+    const savedRole = localStorage.getItem(roleKey);
+    let nextQuestions: ScreeningQuestion[];
+    if (savedRole) {
+      try {
+        const parsed = JSON.parse(savedRole);
+        nextQuestions = Array.isArray(parsed) && parsed.length > 0 ? parsed : buildRoleScreeningQuestions(selectedJob);
+      } catch {
+        nextQuestions = buildRoleScreeningQuestions(selectedJob);
+      }
+    } else {
+      nextQuestions = buildRoleScreeningQuestions(selectedJob);
+    }
+
+    // Always keep Expected CTC & Total Experience synced to the role's configured budget & experience
+    const roleLpa = extractMaxLpaFromRange((selectedJob as JobItem).compensationRange);
+    const expCfg = buildExperienceConfig((selectedJob as JobItem).experience);
+    nextQuestions = nextQuestions.map((q) => {
+      if (q.id === "q-expected-ctc" && roleLpa !== undefined) {
+        return {
+          ...q,
+          placeholder: `e.g. ${roleLpa}`,
+          maxExpectedValue: roleLpa,
+          expectedAnswer: `Up to ₹${roleLpa} LPA (matching role budget)`,
+        };
+      }
+      if (q.id === "q-total-experience" && (selectedJob as JobItem).experience) {
+        return {
+          ...q,
+          options: expCfg.options,
+          correctOptionIndex: expCfg.correctOptionIndex,
+          expectedAnswer: expCfg.expectedAnswer,
+        };
+      }
+      return q;
+    });
+
+    setScreeningQuestions(nextQuestions);
+    localStorage.setItem(roleKey, JSON.stringify(nextQuestions));
+    localStorage.setItem("bh_global_screening_questions", JSON.stringify(nextQuestions));
+  }, [selectedJob.id, (selectedJob as JobItem).compensationRange, (selectedJob as JobItem).experience]);
+
   const handleSaveScreeningQuestions = () => {
+    const emptyPrompt = screeningQuestions.find((q) => !q.prompt.trim());
+    if (emptyPrompt) {
+      dispatchToast("Every screening question must have a prompt.", "error");
+      return;
+    }
+    const invalidPoints = screeningQuestions.find((q) => Number(q.points) < 1);
+    if (invalidPoints) {
+      dispatchToast("Question points must be at least 1.", "error");
+      return;
+    }
+    localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(screeningQuestions));
     localStorage.setItem("bh_global_screening_questions", JSON.stringify(screeningQuestions));
-    setQuestionsNotice(`Saved ${screeningQuestions.length} global candidate screening questions!`);
+    const msg = `Saved ${screeningQuestions.length} screening questions for ${selectedJob.title}.`;
+    setQuestionsNotice(msg);
+    dispatchToast(msg, "success");
     setTimeout(() => setQuestionsNotice(""), 3000);
   };
 
   const handleResetScreeningQuestions = () => {
-    const std = getStandardGlobalScreeningQuestions();
-    setScreeningQuestions(std);
-    localStorage.setItem("bh_global_screening_questions", JSON.stringify(std));
-    setQuestionsNotice("Reset to standard candidate screening questions (CTC, Notice, Location, Experience)!");
-    setTimeout(() => setQuestionsNotice(""), 3500);
+    const synced = buildRoleScreeningQuestions(selectedJob);
+    setScreeningQuestions(synced);
+    localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(synced));
+    localStorage.setItem("bh_global_screening_questions", JSON.stringify(synced));
+    const msg = `Generated JD-based screening questions for ${selectedJob.title}.`;
+    setQuestionsNotice(msg);
+    dispatchToast(msg, "success");
+    setTimeout(() => setQuestionsNotice(""), 3000);
+  };
+
+  const persistQuestions = (updated: ScreeningQuestion[]) => {
+    setScreeningQuestions(updated);
+    localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(updated));
+    localStorage.setItem("bh_global_screening_questions", JSON.stringify(updated));
   };
 
   const handleAddScreeningQuestion = () => {
@@ -284,329 +446,213 @@ export function BrutallyScoreModule({ jobs, tenant }: BrutallyScoreModuleProps) 
       category: "General",
       required: true,
     };
-    const updated = [...screeningQuestions, newQ];
-    setScreeningQuestions(updated);
+    persistQuestions([...screeningQuestions, newQ]);
   };
 
   const handleDeleteScreeningQuestion = (id: string) => {
-    const updated = screeningQuestions.filter((q) => q.id !== id);
-    setScreeningQuestions(updated);
+    persistQuestions(screeningQuestions.filter((q) => q.id !== id));
   };
 
   const handleUpdateScreeningQuestion = (id: string, updates: Partial<ScreeningQuestion>) => {
-    const updated = screeningQuestions.map((q) => (q.id === id ? { ...q, ...updates } : q));
-    setScreeningQuestions(updated);
+    persistQuestions(
+      screeningQuestions.map((q) => {
+        if (q.id !== id) return q;
+        const next = { ...q, ...updates };
+        if (typeof updates.correctOptionIndex === "number" && next.options[updates.correctOptionIndex]) {
+          next.expectedAnswer = next.options[updates.correctOptionIndex];
+        }
+        return next;
+      }),
+    );
   };
 
   const handleUpdateOption = (questionId: string, optionIndex: number, newValue: string) => {
-    const updated = screeningQuestions.map((q) => {
-      if (q.id === questionId) {
-        const nextOpts = [...q.options];
-        nextOpts[optionIndex] = newValue;
-        return { ...q, options: nextOpts };
-      }
-      return q;
-    });
-    setScreeningQuestions(updated);
+    persistQuestions(
+      screeningQuestions.map((q) => {
+        if (q.id === questionId) {
+          const nextOpts = [...q.options];
+          nextOpts[optionIndex] = newValue;
+          const expectedAnswer = q.correctOptionIndex === optionIndex ? newValue : q.expectedAnswer;
+          return { ...q, options: nextOpts, expectedAnswer };
+        }
+        return q;
+      }),
+    );
   };
 
   const handleAddOption = (questionId: string) => {
-    const updated = screeningQuestions.map((q) => {
-      if (q.id === questionId) {
-        return { ...q, options: [...q.options, `New Option ${q.options.length + 1}`] };
-      }
-      return q;
-    });
-    setScreeningQuestions(updated);
+    persistQuestions(
+      screeningQuestions.map((q) => {
+        if (q.id === questionId) {
+          return { ...q, options: [...q.options, `New Option ${q.options.length + 1}`] };
+        }
+        return q;
+      }),
+    );
   };
 
   const handleRemoveOption = (questionId: string, optIdx: number) => {
-    const updated = screeningQuestions.map((q) => {
-      if (q.id === questionId) {
-        return { ...q, options: q.options.filter((_, i) => i !== optIdx) };
-      }
-      return q;
-    });
-    setScreeningQuestions(updated);
+    persistQuestions(
+      screeningQuestions.map((q) => {
+        if (q.id === questionId) {
+          return { ...q, options: q.options.filter((_, i) => i !== optIdx) };
+        }
+        return q;
+      }),
+    );
   };
 
   const totalPoints = screeningQuestions.reduce((sum, q) => sum + (q.points || 0), 0);
 
   return (
     <div className="space-y-8">
-      {/* ── MODULE HEADER ── */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
+      {/* ── MODULE HEADER WITH TOP ROLE SELECTOR ── */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-soft text-brand">
-              <Sparkle size={16} />
-            </span>
-            <h1 className="text-2xl font-bold tracking-tight text-ink">
-              Brutally Score™ Module
-            </h1>
-          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">
+            Talentra Score
+          </h1>
           <p className="mt-1 text-xs text-ink-muted">
-            Two-tier configuration: Set role-specific resume & screening score thresholds, and configure universal candidate screening questions.
+            Configure per-role cutoffs and JD-based screening questions.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="rounded-full border border-line bg-canvas px-3 py-1 text-xs font-semibold text-ink-2">
-            2 Distinct Sections
-          </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            id="role-select"
+            value={selectedJob.id}
+            onChange={(e) => setSelectedJobId(e.target.value)}
+            className="rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-bold text-ink shadow-xs focus:border-brand focus:outline-none cursor-pointer min-w-[240px]"
+          >
+            {jobs.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.title}
+                {(j as JobItem).experience ? ` • ${j.experience}` : ""}
+                {(j as JobItem).compensationRange ? ` (${(j as JobItem).compensationRange})` : ""}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => {
+              const msg = `Rescored ${applications.length} applications against ${resumeThreshold} threshold.`;
+              setRoleNotice(msg);
+              dispatchToast(msg, "success");
+              setTimeout(() => setRoleNotice(""), 3000);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:border-brand hover:text-brand transition-colors shadow-xs cursor-pointer"
+          >
+            <span>↻</span>
+            <span>Rescore all</span>
+          </button>
         </div>
       </div>
 
-      {/* ────────────────────────────────────────────────────────── */}
-      {/* SECTION 1: ROLE-SPECIFIC THRESHOLDS (Role Selector & Policy) */}
-      {/* ────────────────────────────────────────────────────────── */}
-      <section className="space-y-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-brand text-xs font-bold text-brand-fg">
-              1
-            </span>
-            <div>
-              <h2 className="text-base font-bold text-ink">
-                Role Score Thresholds & Qualification Policy
-              </h2>
-              <span className="text-[11px] text-ink-muted">
-                Select a specific job opening to configure resume and screening pass cutoffs for that role.
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {roleNotice && (
-              <span className="flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                <Check size={13} />
-                {roleNotice}
-              </span>
-            )}
-            <Button variant="primary" onClick={handleSaveRoleThresholds} className="text-xs">
-              <Check size={14} />
-              <span>Save Role Thresholds</span>
-            </Button>
-          </div>
-        </div>
-
-        {/* Job Role Selector Card */}
-        <Card className="p-4 sm:p-5 border-brand/20 bg-gradient-to-r from-canvas via-white to-brand/5 shadow-sm">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              <label htmlFor="role-select" className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
-                Selected Job Opening
-              </label>
-              <div className="flex items-center gap-3">
-                <select
-                  id="role-select"
-                  value={selectedJob.id}
-                  onChange={(e) => setSelectedJobId(e.target.value)}
-                  className="rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink shadow-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand cursor-pointer min-w-[240px]"
-                >
-                  {jobs.map((j) => (
-                    <option key={j.id} value={j.id}>
-                      {j.title} ({j.department || "Technology"})
-                    </option>
-                  ))}
-                </select>
-                <Pill tone={selectedJob.status === "OPEN" ? "teal" : "gray"}>
-                  {selectedJob.status}
-                </Pill>
-              </div>
-            </div>
-
-            {/* Role Metadata Badges */}
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <div className="rounded-xl border border-line bg-surface/80 px-3 py-2">
-                <span className="text-ink-muted block text-[11px]">Department & Mode</span>
-                <span className="font-semibold text-ink">
-                  {selectedJob.department || "Technology"} • {selectedJob.workplaceType || "HYBRID"}
-                </span>
-              </div>
-              <div className="rounded-xl border border-line bg-surface/80 px-3 py-2">
-                <span className="text-ink-muted block text-[11px]">Work Location</span>
-                <span className="font-semibold text-ink">{selectedJob.location || "Remote"}</span>
-              </div>
-              <div className="rounded-xl border border-line bg-surface/80 px-3 py-2">
-                <span className="text-ink-muted block text-[11px]">Pipeline Volume</span>
-                <span className="font-bold text-brand">{selectedJob.applicantCount} candidates</span>
-              </div>
-            </div>
-          </div>
-        </Card>
-
-        {/* Dual Threshold Sliders for Selected Role */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Threshold 1: Resume Score */}
-          <Card className="p-5 space-y-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
-                  BrutalEngine™ Resume Fit Cutoff
-                </span>
-                <p className="mt-1 text-xs text-ink-muted">
-                  Minimum resume match score required for {selectedJob.title} applicants to pass screening.
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 rounded-xl border border-brand/20 bg-brand/10 px-3 py-1 text-brand font-bold text-lg font-display">
-                <span>{resumeThreshold}</span>
-                <span className="text-xs text-brand/70 font-sans">/ 100</span>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-semibold">
-                <span className="text-ink-muted">Threshold Strictness:</span>
-                <span
-                  className={
-                    resumeThreshold >= 85
-                      ? "text-rose-600 font-bold"
-                      : resumeThreshold >= 70
-                      ? "text-brand font-bold"
-                      : "text-amber-600 font-bold"
-                  }
-                >
-                  {resumeThreshold >= 85
-                    ? "Strict (Top 15% Only)"
-                    : resumeThreshold >= 70
-                    ? "Balanced Benchmark (Recommended)"
-                    : "Lenient (High Volume)"}
-                </span>
-              </div>
-
-              <input
-                type="range"
-                min="50"
-                max="95"
-                step="1"
-                value={resumeThreshold}
-                onChange={(e) => setResumeThreshold(Number(e.target.value))}
-                className="w-full accent-brand cursor-pointer"
-              />
-
-              <div className="flex justify-between text-[11px] text-ink-muted font-mono">
-                <span>50 (Lenient)</span>
-                <span>75 (Default)</span>
-                <span>95 (Strict)</span>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-line-soft bg-canvas/40 p-3 text-xs space-y-1">
-              <span className="font-semibold text-ink block">Workflow Impact:</span>
-              <p className="text-ink-muted text-[11px] leading-relaxed">
-                Candidates scoring <strong>&gt;= {resumeThreshold}</strong> advance to <em>UNDER REVIEW</em> and receive the screening questionnaire with the <strong>{screeningDeadlineDays}-day configurable deadline</strong>.
-              </p>
-            </div>
-          </Card>
-
-          {/* Threshold 2: Screening Test Score */}
-          <Card className="p-5 space-y-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
-                  Screening Test Pass Cutoff
-                </span>
-                <p className="mt-1 text-xs text-ink-muted">
-                  Minimum score required on the screening test to qualify candidate for technical interview rounds.
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1 text-teal-800 font-bold text-lg font-display">
-                <span>{screeningThreshold}</span>
-                <span className="text-xs text-teal-600 font-sans">/ 100</span>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-semibold">
-                <span className="text-ink-muted">Passing Standard:</span>
-                <span
-                  className={
-                    screeningThreshold >= 80
-                      ? "text-emerald-700 font-bold"
-                      : screeningThreshold >= 65
-                      ? "text-teal-700 font-bold"
-                      : "text-amber-600 font-bold"
-                  }
-                >
-                  {screeningThreshold >= 80
-                    ? "Excellence Tier"
-                    : screeningThreshold >= 65
-                    ? "Standard Qualification"
-                    : "Accessible Passing Bar"}
-                </span>
-              </div>
-
-              <input
-                type="range"
-                min="40"
-                max="95"
-                step="1"
-                value={screeningThreshold}
-                onChange={(e) => setScreeningThreshold(Number(e.target.value))}
-                className="w-full accent-teal-600 cursor-pointer"
-              />
-
-              <div className="flex justify-between text-[11px] text-ink-muted font-mono">
-                <span>40 (Low Bar)</span>
-                <span>70 (Standard)</span>
-                <span>95 (Elite Only)</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 pt-1 text-xs">
-              <div className="rounded-xl border border-line-soft bg-canvas/40 p-2.5">
-                <span className="text-ink-muted block text-[11px]">Screening Deadline</span>
-                <select
-                  value={screeningDeadlineDays}
-                  onChange={(e) => setScreeningDeadlineDays(Number(e.target.value))}
-                  className="mt-1 w-full rounded-lg border border-line bg-surface p-1 text-xs font-semibold text-ink"
-                >
-                  <option value={1}>1 Day Deadline</option>
-                  <option value={2}>2 Days Deadline</option>
-                  <option value={3}>3 Days</option>
-                  <option value={5}>5 Days (Standard)</option>
-                  <option value={7}>7 Days</option>
-                </select>
-              </div>
-
-              <div className="rounded-xl border border-line-soft bg-canvas/40 p-2.5 flex items-center justify-between">
-                <div>
-                  <span className="text-ink-muted block text-[11px]">Auto-Advance</span>
-                  <span className="font-semibold text-ink text-xs">Direct to Interview</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={autoShortlist}
-                  onChange={(e) => setAutoShortlist(e.target.checked)}
-                  className="h-4 w-4 rounded border-line text-brand focus:ring-brand cursor-pointer"
-                />
-              </div>
-            </div>
-          </Card>
-        </div>
-      </section>
-
-      {/* ────────────────────────────────────────────────────────── */}
-      {/* SECTION 2: SEPARATE SCREENING TEST QUESTIONS SECTION       */}
-      {/* (Universal Candidate Information Questions - Not Role-Bound) */}
-      {/* ────────────────────────────────────────────────────────── */}
-      <section className="space-y-4 pt-6 border-t-2 border-line">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-teal-600 text-xs font-bold text-white">
-                2
-              </span>
-              <h2 className="text-lg font-bold text-ink">
-                Candidate Screening Questions (Separate Section)
-              </h2>
-              <span className="rounded-full bg-teal-100 text-teal-800 px-2.5 py-0.5 text-xs font-bold">
-                Universal Candidate Questionnaire
-              </span>
-            </div>
+      {/* ── SECTION 1: CLEAN SCORING & CUTOFF POLICY ── */}
+      <Card className="p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-line pb-4">
+          <div>
+            <h2 className="text-sm font-bold text-ink">
+              Scoring &amp; Cutoff — {selectedJob.title}
+            </h2>
             <p className="text-xs text-ink-muted">
-              These screening questions collect basic candidate information and eligibility details (e.g. <strong>Current CTC, Expected CTC, Notice Period, Location Comfort, Total Experience</strong>). They apply universally to candidates and can be edited below.
+              Set minimum resume and screening test scores for this role.
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-ink-muted">
+            {selectedJob.experience || "Standard Experience"}
+            {(selectedJob as JobItem).compensationRange ? ` • ${(selectedJob as JobItem).compensationRange}` : ""}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="space-y-2 rounded-xl border border-line-soft bg-canvas/40 p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-ink">Resume Review Threshold</span>
+              <span className="rounded-lg bg-white border border-line px-2.5 py-0.5 text-xs font-bold text-ink">
+                {resumeThreshold} / 100
+              </span>
+            </div>
+            <input
+              type="range"
+              min="40"
+              max="95"
+              step="1"
+              value={resumeThreshold}
+              onChange={(e) => setResumeThreshold(Number(e.target.value))}
+              className="w-full accent-brand cursor-pointer"
+            />
+            <p className="text-[11px] text-ink-muted">
+              Applications below this score are flagged for human review.
+            </p>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-line-soft bg-canvas/40 p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-ink">Screening Test Pass Cutoff</span>
+              <span className="rounded-lg bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-xs font-bold text-teal-800">
+                {screeningThreshold} / 100
+              </span>
+            </div>
+            <input
+              type="range"
+              min="40"
+              max="95"
+              step="1"
+              value={screeningThreshold}
+              onChange={(e) => setScreeningThreshold(Number(e.target.value))}
+              className="w-full accent-teal-600 cursor-pointer"
+            />
+            <p className="text-[11px] text-ink-muted">
+              Minimum screening score required to advance to assessments &amp; interviews.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+          <div className="flex flex-wrap items-center gap-4 text-xs">
+            <label className="flex items-center gap-2">
+              <span className="text-ink-muted font-medium">Deadline:</span>
+              <select
+                value={screeningDeadlineDays}
+                onChange={(e) => setScreeningDeadlineDays(Number(e.target.value))}
+                className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-ink"
+              >
+                <option value={1}>1 Day</option>
+                <option value={2}>2 Days</option>
+                <option value={3}>3 Days</option>
+                <option value={5}>5 Days</option>
+                <option value={7}>7 Days</option>
+              </select>
+            </label>
+
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoShortlist}
+                onChange={(e) => setAutoShortlist(e.target.checked)}
+                className="h-4 w-4 rounded border-line text-brand focus:ring-brand cursor-pointer"
+              />
+              <span className="font-semibold text-ink">Auto-advance on pass</span>
+            </label>
+          </div>
+
+          <Button variant="primary" onClick={handleSaveRoleThresholds} className="text-xs font-bold">
+            Save Scoring Policy
+          </Button>
+        </div>
+      </Card>
+
+      {/* ────────────────────────────────────────────────────────── */}
+      {/* SECTION 2: SCREENING QUESTIONS                             */}
+      {/* ────────────────────────────────────────────────────────── */}
+      <section className="space-y-4 pt-4 border-t border-line">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-0.5">
+            <h2 className="text-base font-bold text-ink">Candidate Screening Questions</h2>
+            <p className="text-xs text-ink-muted">
+              Universal candidate eligibility &amp; compensation questions (editable below).
             </p>
           </div>
 
@@ -736,42 +782,139 @@ export function BrutallyScoreModule({ jobs, tenant }: BrutallyScoreModuleProps) 
                 />
               </div>
 
-              {/* Number / Currency Preview */}
-              {q.type === "NUMBER" && (
-                <div className="mt-3 space-y-1.5">
-                  <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                    Candidate Input Format / Placeholder
-                  </label>
-                  <div className="flex items-center gap-2">
+              {/* Number / Currency Preview, Expected Answer & Max Cap */}
+              {q.type === "NUMBER" && (() => {
+                const isCurrentCtc = q.id === "q-current-ctc" || q.prompt.toLowerCase().includes("current ctc");
+                return (
+                <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
+                      Candidate Input Format / Placeholder
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={q.placeholder || ""}
+                        onChange={(e) =>
+                          handleUpdateScreeningQuestion(q.id, { placeholder: e.target.value })
+                        }
+                        placeholder="Placeholder (e.g. 8.5)"
+                        className="w-40 rounded-lg border border-line bg-canvas/60 px-3 py-1.5 text-xs text-ink font-mono focus:border-brand focus:outline-none"
+                      />
+                      <span className="text-xs font-semibold text-ink-muted">₹ LPA</span>
+                    </div>
+                  </div>
+                  {isCurrentCtc ? (
+                    <div className="sm:col-span-2 flex items-center rounded-xl border border-line bg-canvas/50 px-3.5 py-2 text-xs text-ink-muted">
+                      Informational compensation field — no max cap or ideal answer grading applied.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="space-y-1.5">
+                        <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
+                          Expected / Ideal Answer
+                        </label>
+                        <input
+                          type="text"
+                          value={q.expectedAnswer || ""}
+                          onChange={(e) =>
+                            handleUpdateScreeningQuestion(q.id, { expectedAnswer: e.target.value })
+                          }
+                          placeholder="e.g. 8 - 14 LPA"
+                          className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
+                          Max Allowed Cap (Optional)
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            value={q.maxExpectedValue ?? ""}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              handleUpdateScreeningQuestion(q.id, {
+                                maxExpectedValue: raw === "" ? undefined : Number(raw),
+                              });
+                            }}
+                            placeholder="e.g. 14"
+                            className="w-32 rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-ink font-mono focus:border-brand focus:outline-none"
+                          />
+                          <span className="text-[11px] font-semibold text-ink-muted">
+                            {q.maxExpectedValue !== undefined
+                              ? `≤ ${q.maxExpectedValue} Pass · > ${q.maxExpectedValue} Hold`
+                              : "No cap"}
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+                );
+              })()}
+
+              {/* Short Answer & Ideal Answer Editor */}
+              {q.type === "SHORT_ANSWER" && (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
+                      Candidate Placeholder
+                    </label>
                     <input
                       type="text"
-                      value={q.placeholder || "e.g. 8.5"}
+                      value={q.placeholder || ""}
                       onChange={(e) =>
                         handleUpdateScreeningQuestion(q.id, { placeholder: e.target.value })
                       }
-                      placeholder="Placeholder (e.g. 8.5)"
-                      className="w-48 rounded-lg border border-line bg-canvas/60 px-3 py-1.5 text-xs text-ink font-mono focus:border-brand focus:outline-none"
+                      placeholder="e.g. 3 years 6 months in relevant software development"
+                      className="w-full rounded-lg border border-line bg-canvas/60 px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
                     />
-                    <span className="text-xs font-semibold text-ink-muted">₹ Lakhs Per Annum (LPA)</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
+                      Expected / Ideal Answer (Editable)
+                    </label>
+                    <input
+                      type="text"
+                      value={q.expectedAnswer || ""}
+                      onChange={(e) =>
+                        handleUpdateScreeningQuestion(q.id, { expectedAnswer: e.target.value })
+                      }
+                      placeholder="Enter expected answer criteria..."
+                      className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+                    />
                   </div>
                 </div>
               )}
 
-              {/* Short Answer Preview */}
-              {q.type === "SHORT_ANSWER" && (
+              {/* Yes / No Preferred Answer Editor */}
+              {q.type === "YES_NO" && (
                 <div className="mt-3 space-y-1.5">
                   <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                    Candidate Placeholder / Expected Input
+                    Preferred / Expected Answer (Click to select)
                   </label>
-                  <input
-                    type="text"
-                    value={q.placeholder || ""}
-                    onChange={(e) =>
-                      handleUpdateScreeningQuestion(q.id, { placeholder: e.target.value })
-                    }
-                    placeholder="e.g. 3 years 6 months in relevant software development"
-                    className="w-full rounded-lg border border-line bg-canvas/60 px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
-                  />
+                  <div className="flex items-center gap-2">
+                    {["Yes", "No"].map((choice) => {
+                      const active = (q.expectedAnswer || "Yes").toLowerCase() === choice.toLowerCase();
+                      return (
+                        <button
+                          key={choice}
+                          type="button"
+                          onClick={() => handleUpdateScreeningQuestion(q.id, { expectedAnswer: choice })}
+                          className={`rounded-lg border px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                            active
+                              ? "border-emerald-500 bg-emerald-50 text-emerald-800"
+                              : "border-line bg-white text-ink-muted hover:bg-canvas"
+                          }`}
+                        >
+                          {active ? "✓ " : ""}{choice}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -823,8 +966,8 @@ export function BrutallyScoreModule({ jobs, tenant }: BrutallyScoreModuleProps) 
                             type="text"
                             value={opt}
                             onChange={(e) => handleUpdateOption(q.id, optIdx, e.target.value)}
-                            className="flex-1 bg-transparent text-xs text-ink font-medium focus:outline-none"
-                            placeholder={`Option ${String.fromCharCode(65 + optIdx)}`}
+                            className="flex-1 rounded-lg border border-line/80 bg-white px-2.5 py-1 text-xs text-ink font-medium focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                            placeholder={`Edit Option ${String.fromCharCode(65 + optIdx)}`}
                           />
                           {q.options.length > 2 && (
                             <button

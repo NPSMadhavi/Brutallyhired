@@ -5,7 +5,9 @@ import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Pill } from "@/components/ui/Card";
 import { Check, Clipboard } from "@/components/ui/icons";
+import { pushSharedAdminState } from "@/lib/sharedStateSync";
 import {
+  getScreeningCutoffThreshold,
   getStandardGlobalScreeningQuestions,
   type ScreeningQuestion,
 } from "@/pages/admin/BrutallyScoreModule";
@@ -57,7 +59,9 @@ export function ScreeningTestPage() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [evaluating, setEvaluating] = useState(false);
-  const [evalResult, setEvalResult] = useState<{ decision: "SHORTLISTED" | "ON_HOLD"; score: number; reason: string } | null>(null);
+  const [extensionReason, setExtensionReason] = useState("");
+  const [extensionSent, setExtensionSent] = useState(false);
+  const [evalResult, setEvalResult] = useState<{ decision: "SHORTLISTED" | "ON_HOLD" | "REJECTED"; score: number; reason: string } | null>(null);
   const [submitted, setSubmitted] = useState<boolean>(() => {
     try {
       const rawApps = localStorage.getItem("bh_admin_applications");
@@ -90,28 +94,77 @@ export function ScreeningTestPage() {
     };
   }, [appId]);
 
-  const isExpired = (() => {
+  const screeningExpiryIso = (() => {
     try {
       const rawApps = localStorage.getItem("bh_admin_applications");
       if (rawApps) {
         const apps = JSON.parse(rawApps);
         const match = Array.isArray(apps) ? apps.find((a: any) => a.id === appId) : null;
-        if (match?.screeningExpiresAt && !match?.screeningTestSubmitted) {
-          return Date.now() >= new Date(match.screeningExpiresAt).getTime();
+        return match?.screeningExpiresAt as string | undefined;
+      }
+    } catch {}
+    return undefined;
+  })();
+
+  const isExpired = Boolean(
+    screeningExpiryIso && !submitted && Date.now() >= new Date(screeningExpiryIso).getTime(),
+  );
+
+  const handleRequestExtension = () => {
+    try {
+      const rawApps = localStorage.getItem("bh_admin_applications");
+      if (rawApps) {
+        const apps = JSON.parse(rawApps);
+        if (Array.isArray(apps)) {
+          const updated = apps.map((a: any) =>
+            a.id === appId
+              ? {
+                  ...a,
+                  screeningExpired: true,
+                  extensionRequested: true,
+                  extensionReason: extensionReason.trim() || "Candidate requested deadline extension / accommodation",
+                  extensionRequestedAt: new Date().toISOString(),
+                }
+              : a,
+          );
+          localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+          void pushSharedAdminState(tenant.slug, { bh_admin_applications: updated });
         }
       }
     } catch {}
-    return false;
-  })();
+    setExtensionSent(true);
+    window.dispatchEvent(new Event("storage"));
+  };
 
   if (isExpired && !submitted) {
     return (
       <section className="card mx-auto max-w-2xl flex flex-col items-center gap-4 p-8 text-center">
-        <h1 className="text-2xl font-bold text-ink">Screening Test Link Expired</h1>
+        <span className="rounded-full bg-amber-100 text-amber-800 px-3 py-1 text-xs font-bold">
+          Screening Expired · Reviewable by HR
+        </span>
+        <h1 className="text-2xl font-bold text-ink">Screening Deadline Expired</h1>
         <p className="text-sm text-ink-muted max-w-md">
-          This screening test link has expired because it was not submitted before the deadline. Your application has been placed on hold.
+          The 72-hour screening questionnaire deadline has passed. Your application has not been automatically closed—you may request a deadline extension or accommodation for HR review.
         </p>
-        <ButtonLink to={`/${tenant.slug}/applications/${appId}`} variant="primary">
+        {extensionSent ? (
+          <div className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-xs font-semibold text-teal-900">
+            Extension / accommodation request submitted to HR for review.
+          </div>
+        ) : (
+          <div className="w-full max-w-md space-y-2.5 text-left">
+            <textarea
+              rows={2}
+              value={extensionReason}
+              onChange={(e) => setExtensionReason(e.target.value)}
+              placeholder="Optional: explain reason for extension or accommodation..."
+              className="w-full rounded-xl border border-line p-2.5 text-xs focus:border-brand focus:outline-none"
+            />
+            <Button type="button" variant="primary" onClick={handleRequestExtension} className="w-full">
+              Request Deadline Extension / Accommodation
+            </Button>
+          </div>
+        )}
+        <ButtonLink to={`/${tenant.slug}/applications/${appId}`} variant="ghost">
           Back to Application Overview →
         </ButtonLink>
       </section>
@@ -144,6 +197,10 @@ export function ScreeningTestPage() {
         const selectedIdx = opts.findIndex((o) => o === rawAns);
         isCorrect = selectedIdx === q.correctOptionIndex;
         earned = isCorrect ? pts : 0;
+      } else if (q.type === "NUMBER" && typeof q.maxExpectedValue === "number" && q.maxExpectedValue > 0) {
+        const parsedVal = parseFloat(rawAns);
+        isCorrect = Number.isFinite(parsedVal) && parsedVal >= 0 && parsedVal <= q.maxExpectedValue;
+        earned = isCorrect ? pts : 0;
       } else {
         isCorrect = rawAns.length > 0;
         earned = rawAns.length > 0 ? pts : 0;
@@ -161,28 +218,44 @@ export function ScreeningTestPage() {
         isCorrect,
         correctOptionIndex: q.correctOptionIndex,
         options: q.options,
+        maxExpectedValue: q.maxExpectedValue,
       };
     });
 
-    let finalDecision: "SHORTLISTED" | "ON_HOLD" = "SHORTLISTED";
+    const ctcExceeded = questions.some((q) => {
+      if (q.type !== "NUMBER" || typeof q.maxExpectedValue !== "number" || q.maxExpectedValue <= 0) return false;
+      const v = parseFloat((answers[q.id] || "").trim());
+      return Number.isFinite(v) && v > q.maxExpectedValue;
+    });
+
+    const threshold = getScreeningCutoffThreshold(overview.data?.job?.id);
     let finalScore = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 100;
-    let finalReason = "Screening responses validated and shortlisted automatically.";
+    const failedThreshold = finalScore < threshold;
+    let finalDecision: "SHORTLISTED" | "ON_HOLD" = ctcExceeded || failedThreshold ? "ON_HOLD" : "SHORTLISTED";
+    let finalReason = ctcExceeded
+      ? "Application placed on hold: Expected CTC exceeds the maximum compensation budget set for this role."
+      : failedThreshold
+        ? `Application placed on hold: Screening score (${finalScore}/100) did not meet the required threshold (${threshold}/100).`
+        : "Screening responses validated and shortlisted automatically.";
 
     try {
       const res = await fetch(`/api/t/${encodeURIComponent(tenant.slug)}/workflow/applications/${encodeURIComponent(appId)}/screening/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        body: JSON.stringify({ answers: detailedAnswers }),
+        body: JSON.stringify({ answers: detailedAnswers, screeningThreshold: threshold }),
       });
       if (res.ok) {
         const data = await res.json();
         if (data?.evaluation) {
-          finalDecision = data.evaluation.decision === "ON_HOLD" ? "ON_HOLD" : "SHORTLISTED";
+          finalDecision = data.evaluation.decision === "SHORTLISTED" && !ctcExceeded && !failedThreshold ? "SHORTLISTED" : "ON_HOLD";
           finalScore = typeof data.evaluation.score === "number" ? data.evaluation.score : finalScore;
           finalReason = String(data.evaluation.reason || finalReason);
         }
       }
     } catch {}
+    if (ctcExceeded || failedThreshold) {
+      finalDecision = "ON_HOLD";
+    }
 
     setEvalResult({ decision: finalDecision, score: finalScore, reason: finalReason });
     const nowIso = new Date().toISOString();
@@ -198,19 +271,27 @@ export function ScreeningTestPage() {
               a.id === appId ||
               (userEmail && a.email?.toLowerCase() === userEmail && (!overview.data?.job?.title || a.jobTitle === overview.data.job.title));
             if (!matches) return a;
+            const nextStage = finalDecision === "SHORTLISTED" ? "ASSESSMENT" : finalDecision;
             return {
               ...a,
-              stage: finalDecision,
+              stage: nextStage,
               screeningTestSubmitted: true,
               screeningScore: finalScore,
               screeningAiReason: finalReason,
               holdReason: finalDecision === "ON_HOLD" ? finalReason : undefined,
-              notes: finalDecision === "ON_HOLD" ? `On Hold: ${finalReason}` : `Shortlisted automatically (${finalScore}/100). Slot booking link emailed.`,
+              notes: finalDecision === "ON_HOLD" ? `On Hold: ${finalReason}` : `Screening passed (${finalScore}/100). Directly selected for Round 1 Proctored Assessment.`,
               screeningAnswers: detailedAnswers,
               screeningSubmittedAt: nowIso,
+              ...(finalDecision === "SHORTLISTED"
+                ? {
+                    round1Assigned: true,
+                    assessmentUrl: `/${tenant.slug}/applications/${appId}/assessments/invite-${appId}`,
+                  }
+                : {}),
             };
           });
           localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+          void pushSharedAdminState(tenant.slug, { bh_admin_applications: updated });
         }
       }
     } catch {}
@@ -238,9 +319,9 @@ export function ScreeningTestPage() {
           jobTitle: overview.data?.job?.title,
           event: {
             id: `ev-screening-sub-${appId}-${Date.now()}`,
-            type: finalDecision === "ON_HOLD" ? "on_hold" : "shortlisted",
+            type: finalDecision === "ON_HOLD" ? "on_hold" : "assessment_invited",
             createdAt: nowIso,
-            data: { score: String(finalScore), reason: finalReason },
+            data: { score: String(finalScore), reason: finalReason, title: "Round 1 Technical Assessment" },
           },
         },
         ...(Array.isArray(list) ? list : []),
@@ -249,29 +330,55 @@ export function ScreeningTestPage() {
     } catch {}
 
     window.dispatchEvent(new Event("storage"));
-    window.dispatchEvent(new CustomEvent("bh_application_updated", { detail: { appId, stage: finalDecision, screeningTestSubmitted: true } }));
+    window.dispatchEvent(new CustomEvent("bh_application_updated", { detail: { appId, stage: finalDecision === "SHORTLISTED" ? "ASSESSMENT" : finalDecision, screeningTestSubmitted: true } }));
     setEvaluating(false);
     setSubmitted(true);
   };
 
+  const matchedResumeApp = (() => {
+    try {
+      const rawApps = localStorage.getItem("bh_admin_applications");
+      if (rawApps) {
+        const apps = JSON.parse(rawApps);
+        if (Array.isArray(apps)) return apps.find((a: any) => a.id === appId);
+      }
+    } catch {}
+    return null;
+  })();
+
+  if (matchedResumeApp && (matchedResumeApp.resumeAiSuitable === false || matchedResumeApp.stage === "ON_HOLD" || matchedResumeApp.stage === "REJECTED")) {
+    return (
+      <section className="card mx-auto max-w-2xl flex flex-col items-center gap-4 p-8 text-center">
+        <h1 className="text-xl font-bold text-ink">Application Under Review</h1>
+        <p className="text-sm text-ink-muted max-w-md">
+          Thank you for applying. Our hiring team is reviewing your profile and will contact you.
+        </p>
+        <ButtonLink to={`/${tenant.slug}/applications/${appId}`} variant="primary">
+          Back to Application →
+        </ButtonLink>
+      </section>
+    );
+  }
+
   if (submitted) {
-    const isHold = evalResult?.decision === "ON_HOLD";
+    const isHold = evalResult?.decision === "ON_HOLD" || evalResult?.decision === "REJECTED";
     return (
       <section className="card mx-auto max-w-2xl flex flex-col items-center gap-4 p-8 text-center">
         <span className={`flex h-12 w-12 items-center justify-center rounded-full ${isHold ? "bg-amber-100 text-amber-700" : "bg-teal-100 text-teal-700"}`}>
           <Check size={24} />
         </span>
         <h1 className="text-2xl font-bold text-ink">
-          {isHold ? "Application Placed On Hold" : "Shortlisted! Screening Cleared"}
+          {isHold ? "Application Under Review" : "Screening Completed"}
         </h1>
         <p className="text-sm text-ink-muted max-w-md">
-          {evalResult?.reason ||
-            "Thank you for completing the screening test. Our AI & hiring team have processed your responses."}
+          {isHold
+            ? "Thank you for submitting your responses. Our hiring team will review and contact you."
+            : "Thank you for completing the screening questions. You can now proceed to the assessment."}
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           {!isHold && (
-            <ButtonLink to={`/${tenant.slug}/applications/${appId}/interviews`} variant="primary">
-              Select Round 1 Time Slot →
+            <ButtonLink to={`/${tenant.slug}/applications/${appId}/assessments/invite-${appId}`} variant="primary">
+              Start Round 1 Assessment →
             </ButtonLink>
           )}
           <ButtonLink to={`/${tenant.slug}/applications/${appId}`} variant={isHold ? "primary" : "ghost"}>
@@ -296,7 +403,14 @@ export function ScreeningTestPage() {
             </p>
           </div>
         </div>
-        <Pill tone="blue">{questions.length} Questions</Pill>
+        <div className="flex items-center gap-2">
+          {screeningExpiryIso && (
+            <Pill tone="amber">
+              Deadline: {new Date(screeningExpiryIso).toLocaleString()}
+            </Pill>
+          )}
+          <Pill tone="blue">{questions.length} Questions</Pill>
+        </div>
       </div>
 
       <div className="space-y-4">

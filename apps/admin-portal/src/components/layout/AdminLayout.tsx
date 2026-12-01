@@ -38,7 +38,7 @@ export function AdminLayout() {
   }
 
   const navItems = [
-    { to: `${base}/dashboard`, label: "Dashboard", icon: <Dashboard size={18} /> },
+    { to: `${base}/dashboard`, label: "Overview", icon: <Dashboard size={18} /> },
     { to: `${base}/candidates`, label: "Candidates", icon: <Users size={18} /> },
     { to: `${base}/jobs`, label: "Jobs", icon: <Briefcase size={18} /> },
     { to: `${base}/assessments`, label: "Assessments", icon: <Shield size={18} /> },

@@ -11,3 +11,8 @@ export const resumeUpload = memoryUpload(env.MAX_UPLOAD_MB);
 export const documentUpload = memoryUpload(env.MAX_ONBOARDING_UPLOAD_MB);
 /** Raw WebM chunks from MediaRecorder during proctored assessments. */
 export const recordingChunk = express.raw({ type: ["video/webm", "application/octet-stream"], limit: `${env.MAX_RECORDING_CHUNK_MB}mb` });
+/** Raw binary image upload middleware for live proctoring frames, baselines, and calibration samples. */
+export const liveFrameUpload = express.raw({
+  type: ["image/jpeg", "image/png", "image/webp", "application/octet-stream"],
+  limit: "2mb",
+});

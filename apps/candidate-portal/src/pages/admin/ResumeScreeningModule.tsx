@@ -366,6 +366,8 @@ export function ResumeScreeningModule({
 
   return (
     <div className="space-y-5">
+      {!reviewingApp ? (
+        <>
       {/* ── HEADER ── */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -527,42 +529,40 @@ export function ResumeScreeningModule({
           </tbody>
         </table>
       </div>
-
-      {/* ── REVIEW APPLICATION MODAL / DRAWER ── */}
-      {reviewingApp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl border border-line space-y-5 max-h-[90vh] overflow-y-auto">
-            {/* Modal Header */}
-            <div className="flex items-start justify-between border-b border-line pb-4">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <h3 className="text-lg font-bold text-ink">
-                    {reviewingApp.candidateName || "Chris Candidate"}
-                  </h3>
-                  <span className={getStagePillClass(reviewingApp.stage)}>
-                    {reviewingApp.stage.toUpperCase()}
-                  </span>
-                </div>
-                <p className="text-xs text-ink-muted mt-1">
-                  Applied for <strong className="text-ink">{reviewingApp.jobTitle}</strong> (
-                  {reviewingApp.department || "Engineering"}) • Applied on{" "}
-                  {formatAppliedDate(reviewingApp.submittedAt)}
-                </p>
-                <div className="flex items-center gap-3 text-xs text-ink-muted mt-1">
-                  <span>{reviewingApp.email}</span>
-                  {reviewingApp.phone && <span>• {reviewingApp.phone}</span>}
-                  {reviewingApp.city && <span>• {reviewingApp.city}</span>}
-                </div>
-              </div>
-
+        </>
+      ) : (
+        <div className="space-y-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
+            <div className="space-y-1">
               <button
                 type="button"
                 onClick={() => setReviewingApp(null)}
-                className="text-ink-muted hover:text-ink p-1 rounded-lg"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-ink transition-colors cursor-pointer"
               >
-                <X size={18} />
+                <span>&larr; Back to Applications</span>
               </button>
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-2xl font-bold tracking-tight text-ink">
+                  {reviewingApp.candidateName || "Chris Candidate"}
+                </h1>
+                <span className={getStagePillClass(reviewingApp.stage)}>
+                  {reviewingApp.stage.toUpperCase()}
+                </span>
+              </div>
+              <p className="text-xs text-ink-muted">
+                Applied for <strong className="text-ink">{reviewingApp.jobTitle}</strong> (
+                {reviewingApp.department || "Engineering"}) • Applied on{" "}
+                {formatAppliedDate(reviewingApp.submittedAt)}
+              </p>
+              <div className="flex items-center gap-3 text-xs text-ink-muted">
+                <span>{reviewingApp.email}</span>
+                {reviewingApp.phone && <span>• {reviewingApp.phone}</span>}
+                {reviewingApp.city && <span>• {reviewingApp.city}</span>}
+              </div>
             </div>
+          </div>
+
+          <Card className="max-w-3xl p-6 space-y-5 border-line">
 
             {/* Candidate Screening Answers */}
             <div className="space-y-2">
@@ -714,11 +714,11 @@ export function ResumeScreeningModule({
                   </Button>
                 )}
                 <Button variant="ghost" onClick={() => setReviewingApp(null)} className="text-xs">
-                  Close
+                  Back to Applications
                 </Button>
               </div>
             </div>
-          </div>
+          </Card>
         </div>
       )}
     </div>

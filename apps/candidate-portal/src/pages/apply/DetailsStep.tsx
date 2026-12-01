@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { EXPERIENCE_BANDS, NOTICE_PERIODS, profileSchema, type ProfileInput } from "@verity/shared";
+import { profileSchema, type ProfileInput } from "@verity/shared";
 import { Controller, useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -8,7 +8,7 @@ import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Pill } from "@/components/ui/Card";
 import { InlineError, Notice } from "@/components/ui/feedback";
-import { Field, Input, Select } from "@/components/ui/form";
+import { Field, Input } from "@/components/ui/form";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { useApply } from "./ApplyLayout";
 
@@ -41,18 +41,6 @@ export function ProfileFields({ form }: { form: ReturnType<typeof useForm<Profil
       </Field>
       <Field label={t("apply.details.city")} htmlFor="city" error={err("city")}>
         <Input id="city" autoComplete="address-level2" placeholder="City (e.g. Mumbai)" {...register("city")} aria-invalid={!!formState.errors.city} />
-      </Field>
-      <Field label={t("apply.details.experience")} htmlFor="experience" error={err("experience")}>
-        <Select id="experience" {...register("experience")} aria-invalid={!!formState.errors.experience}>
-          <option value="">{t("apply.details.select")}</option>
-          {EXPERIENCE_BANDS.map((v) => <option key={v} value={v}>{t(`experience.${v}`)}</option>)}
-        </Select>
-      </Field>
-      <Field label={t("apply.details.notice")} htmlFor="noticePeriod" error={err("noticePeriod")}>
-        <Select id="noticePeriod" {...register("noticePeriod")} aria-invalid={!!formState.errors.noticePeriod}>
-          <option value="">{t("apply.details.select")}</option>
-          {NOTICE_PERIODS.map((v) => <option key={v} value={v}>{t(`notice.${v}`)}</option>)}
-        </Select>
       </Field>
     </div>
   );

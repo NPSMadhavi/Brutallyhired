@@ -13,7 +13,9 @@
   "dependencies": {
     "@prisma/client": "6.19.3",
     "@verity/db": "*",
+    "@verity/proctoring-contracts": "*",
     "@verity/shared": "*",
+    "canvas": "^3.2.3",
     "cookie": "^0.7.2",
     "cookie-parser": "^1.4.7",
     "express": "^4.21.2",
@@ -26,6 +28,7 @@
     "mammoth": "^1.9.0",
     "multer": "^2.0.2",
     "nodemailer": "^6.9.16",
+    "onnxruntime-node": "^1.31.1",
     "pino": "^9.5.0",
     "pino-http": "^10.3.0",
     "socket.io": "^4.8.1",

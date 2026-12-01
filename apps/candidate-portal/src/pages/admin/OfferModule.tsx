@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import { getDocumentProxy } from "unpdf";
 import { Button } from "@/components/ui/Button";
 import { Card, Pill } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/feedback";
@@ -61,6 +62,109 @@ export interface ThreePageOfferData {
   signedAt?: string;
   signedName?: string;
   offerLetterName: string;
+  filledTemplateText?: string;
+  filledPages?: string[];
+}
+
+export interface OfferLetterTemplate {
+  name: string;
+  content: string;
+  pages?: string[];
+  pageCount?: number;
+  uploadedAt: string;
+}
+
+export function fillOfferTemplate(templateContent: string, offer: ThreePageOfferData): string {
+  const b = computeSalaryBreakup(offer.annualCtc);
+  const map: Record<string, string> = {
+    "{{candidateName}}": offer.candidateName || "",
+    "{{candidateEmail}}": offer.candidateEmail || "",
+    "{{candidateAddress}}": offer.candidateAddress || "",
+    "{{jobTitle}}": offer.jobTitle || "",
+    "{{department}}": offer.department || "",
+    "{{reportingManager}}": offer.reportingManager || "",
+    "{{companyName}}": offer.companyName || "",
+    "{{companyAddress}}": offer.companyAddress || "",
+    "{{companyEmail}}": offer.companyEmail || "",
+    "{{offerDate}}": offer.offerDate || "",
+    "{{referenceNo}}": offer.referenceNo || "",
+    "{{joiningDate}}": offer.joiningDate || "",
+    "{{workLocation}}": offer.workLocation || "",
+    "{{annualCtc}}": offer.annualCtc || "",
+    "{{ctcInWords}}": offer.ctcInWords || "",
+    "{{employmentType}}": offer.employmentType || "",
+    "{{probationPeriod}}": offer.probationPeriod || "",
+    "{{offerExpiryDate}}": offer.offerExpiryDate || "",
+    "{{hrManagerName}}": offer.hrManagerName || "",
+    "{{hrDesignation}}": offer.hrDesignation || "",
+    "{{grossAnnual}}": b.fmt(b.grossAnnual),
+    "{{grossMonthly}}": b.fmt(b.grossMonthly),
+    "{{netAnnual}}": b.fmt(b.netAnnual),
+    "{{netMonthly}}": b.fmt(b.netMonthly),
+    "{{basicAnnual}}": b.fmt(b.basicAnnual),
+    "{{hraAnnual}}": b.fmt(b.hraAnnual),
+    "{{specialAllowanceAnnual}}": b.fmt(b.specialAllowanceAnnual),
+    "{{employeePfAnnual}}": b.fmt(b.employeePfAnnual),
+    "{{employerPfAnnual}}": b.fmt(b.employerPfAnnual),
+    "{{gratuityAnnual}}": b.fmt(b.gratuityAnnual),
+    "{{professionalTaxAnnual}}": b.fmt(b.professionalTaxAnnual),
+    "{{estimatedTaxAnnual}}": b.fmt(b.estimatedTdsAnnual),
+    "[Candidate Name]": offer.candidateName || "",
+    "[Job Title]": offer.jobTitle || "",
+    "[Annual CTC]": `₹${offer.annualCtc}`,
+    "[Joining Date]": offer.joiningDate || "",
+    "[Work Location]": offer.workLocation || "",
+    "[Company Name]": offer.companyName || "",
+  };
+  let result = templateContent;
+  for (const [token, val] of Object.entries(map)) {
+    result = result.split(token).join(val);
+  }
+  return result;
+}
+
+export function fillOfferTemplatePages(
+  template: OfferLetterTemplate,
+  offer: ThreePageOfferData
+): { pages: string[]; combined: string } {
+  const rawPages =
+    template.pages && template.pages.length > 0
+      ? template.pages
+      : template.content
+          .split(/\n--- Page \d+ ---\n|\f/g)
+          .map((p) => p.trim())
+          .filter(Boolean);
+
+  const sourcePages = rawPages.length > 0 ? rawPages : [template.content];
+  const b = computeSalaryBreakup(offer.annualCtc);
+
+  const ctcSummaryBlock = [
+    "",
+    "----------------------------------------------------------------",
+    `CANDIDATE & COMPENSATION SUMMARY (${offer.candidateName} — ${offer.jobTitle})`,
+    `Annual CTC: ₹${offer.annualCtc} (${offer.ctcInWords})`,
+    `Basic (40%): ₹${b.fmt(b.basicAnnual)}/yr | HRA (20%): ₹${b.fmt(b.hraAnnual)}/yr | Special Allowance: ₹${b.fmt(b.specialAllowanceAnnual)}/yr`,
+    `Gross Salary: ₹${b.fmt(b.grossAnnual)}/yr (₹${b.fmt(b.grossMonthly)}/mo)`,
+    `Deductions (Emp. PF + Prof. Tax + Est. TDS): ₹${b.fmt(b.totalDeductionsAnnual)}/yr`,
+    `Net Take-Home Pay: ₹${b.fmt(b.netAnnual)}/yr (₹${b.fmt(b.netMonthly)}/month)`,
+    `Joining Date: ${offer.joiningDate} | Location: ${offer.workLocation} | Ref: ${offer.referenceNo}`,
+    "----------------------------------------------------------------",
+  ].join("\n");
+
+  const filledPages = sourcePages.map((pageText, idx) => {
+    let filled = fillOfferTemplate(pageText, offer);
+    if (idx === 0 && !pageText.includes("CANDIDATE & COMPENSATION SUMMARY")) {
+      filled = `${filled.trimEnd()}\n${ctcSummaryBlock}`;
+    }
+    return filled;
+  });
+
+  const combined =
+    filledPages.length === 1
+      ? filledPages[0]!
+      : filledPages.map((p, idx) => `--- Page ${idx + 1} ---\n${p}`).join("\n\n");
+
+  return { pages: filledPages, combined };
 }
 
 export type OfferRecord = ThreePageOfferData;
@@ -80,6 +184,10 @@ interface ApplicationItem {
   notes?: string;
   currentCtc?: string;
   expectedCtc?: string;
+  finalCtc?: string;
+  ctcInWords?: string;
+  joiningDate?: string;
+  workLocation?: string;
   noticePeriod?: string;
   locationComfort?: string;
 }
@@ -105,8 +213,41 @@ interface OfferModuleProps {
   onNavigateToOnboarding?: (candidateId: string) => void;
 }
 
+export function computeSalaryBreakup(annualCtcInput: string) {
+  const numericCtc = Math.max(0, Number(String(annualCtcInput || "").replace(/[^0-9]/g, "")) || 0);
+  const basicAnnual = Math.round(numericCtc * 0.4);
+  const hraAnnual = Math.round(numericCtc * 0.2);
+  const employerPfAnnual = Math.round(basicAnnual * 0.12);
+  const gratuityAnnual = Math.round(basicAnnual * 0.0481);
+  const grossAnnual = Math.max(0, numericCtc - employerPfAnnual - gratuityAnnual);
+  const specialAllowanceAnnual = Math.max(0, grossAnnual - basicAnnual - hraAnnual);
+  const employeePfAnnual = Math.round(basicAnnual * 0.12);
+  const professionalTaxAnnual = numericCtc > 0 ? 2400 : 0;
+  const estimatedTdsAnnual = numericCtc > 1200000 ? Math.round((numericCtc - 1200000) * 0.15) : 0;
+  const totalDeductionsAnnual = employeePfAnnual + professionalTaxAnnual + estimatedTdsAnnual;
+  const netAnnual = Math.max(0, grossAnnual - totalDeductionsAnnual);
+  return {
+    annualCtc: numericCtc,
+    basicAnnual,
+    hraAnnual,
+    specialAllowanceAnnual,
+    employerPfAnnual,
+    gratuityAnnual,
+    grossAnnual,
+    grossMonthly: Math.round(grossAnnual / 12),
+    employeePfAnnual,
+    professionalTaxAnnual,
+    estimatedTdsAnnual,
+    totalDeductionsAnnual,
+    netAnnual,
+    netMonthly: Math.round(netAnnual / 12),
+    fmt: (n: number) => n.toLocaleString("en-IN"),
+  };
+}
+
 // Generate authentic 3-Page PDF in standard PDF-1.4 format
 export function generate3PageOfferLetterPdf(offer: ThreePageOfferData): { blob: Blob; url: string; filename: string } {
+  const breakup = computeSalaryBreakup(offer.annualCtc);
   const filename = offer.offerLetterName || `${(offer.candidateName || "Candidate").replace(/\s+/g, "_")}_Official_3Page_Offer_Letter.pdf`;
   const sanitize = (str: string) => str.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 
@@ -125,6 +266,82 @@ export function generate3PageOfferLetterPdf(offer: ThreePageOfferData): { blob: 
     s += `ET`;
     return s;
   };
+
+  if (offer.filledPages && offer.filledPages.length > 0) {
+    const wrapLine = (text: string, maxLen = 92) => {
+      const clean = text.replace(/[^\x20-\x7E]/g, " ");
+      if (clean.length <= maxLen) return [clean];
+      const out: string[] = [];
+      let rem = clean;
+      while (rem.length > maxLen) {
+        let cut = rem.lastIndexOf(" ", maxLen);
+        if (cut <= 0) cut = maxLen;
+        out.push(rem.slice(0, cut));
+        rem = rem.slice(cut).trimStart();
+      }
+      if (rem) out.push(rem);
+      return out;
+    };
+
+    const pageStreams = offer.filledPages.map((pageText, pIdx) => {
+      const lines: { font: "/F1" | "/F2"; size: number; text: string; yOffset?: number }[] = [
+        { font: "/F1", size: 9, text: `${offer.companyName}  |  ${offer.candidateName} (${offer.jobTitle})  |  Page ${pIdx + 1} of ${offer.filledPages!.length}` },
+        { font: "/F1", size: 8, text: "----------------------------------------------------------------------------------------------------", yOffset: -12 },
+      ];
+      for (const rawLine of pageText.split(/\r?\n/)) {
+        const wrapped = wrapLine(rawLine);
+        for (const w of wrapped) {
+          if (lines.length < 56) {
+            lines.push({ font: "/F2", size: 9, text: w, yOffset: -13 });
+          }
+        }
+      }
+      return buildStream(lines, 795);
+    });
+
+    const pageCount = pageStreams.length;
+    const objects: string[] = [];
+    const pageObjNums: number[] = [];
+    const fontBoldObj = 3 + pageCount;
+    const fontRegObj = 4 + pageCount;
+    const firstStreamObj = 5 + pageCount;
+
+    for (let i = 0; i < pageCount; i++) {
+      pageObjNums.push(3 + i);
+    }
+
+    objects.push(`1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
+    objects.push(`2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(" ")}] /Count ${pageCount} >>\nendobj\n`);
+    for (let i = 0; i < pageCount; i++) {
+      const streamObjNum = firstStreamObj + i;
+      objects.push(
+        `${3 + i} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${fontBoldObj} 0 R /F2 ${fontRegObj} 0 R >> >> /Contents ${streamObjNum} 0 R >>\nendobj\n`
+      );
+    }
+    objects.push(`${fontBoldObj} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n`);
+    objects.push(`${fontRegObj} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n`);
+    for (let i = 0; i < pageCount; i++) {
+      const s = pageStreams[i]!;
+      objects.push(`${firstStreamObj + i} 0 obj\n<< /Length ${s.length} >>\nstream\n${s}\nendstream\nendobj\n`);
+    }
+
+    let pdf = "%PDF-1.4\n";
+    const offsets: number[] = [0];
+    for (const obj of objects) {
+      offsets.push(pdf.length);
+      pdf += obj;
+    }
+    const xrefStart = pdf.length;
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= objects.length; i++) {
+      pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+    }
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`;
+
+    const blob = new Blob([pdf], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    return { blob, url, filename };
+  }
 
   // ── PAGE 1: Appointment & Compensation ──
   const page1Commands = [
@@ -146,10 +363,12 @@ export function generate3PageOfferLetterPdf(offer: ThreePageOfferData): { blob: 
     { font: "/F2" as const, size: 9, text: `Your employment is expected to commence on ${offer.joiningDate}, and your initial work location will be`, yOffset: -16 },
     { font: "/F2" as const, size: 9, text: `${offer.workLocation}. You will be working under the guidance of your reporting manager and will be`, yOffset: -13 },
     { font: "/F2" as const, size: 9, text: "responsible for duties associated with your position.", yOffset: -13 },
-    { font: "/F1" as const, size: 10.5, text: "1. Compensation", yOffset: -20 },
+    { font: "/F1" as const, size: 10.5, text: "1. Compensation & Complete Salary Breakup", yOffset: -20 },
     { font: "/F2" as const, size: 9, text: `Your Annual Cost to Company (CTC) will be Rs. ${offer.annualCtc} (${offer.ctcInWords}).`, yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: "Your salary will be paid monthly, subject to applicable statutory deductions, taxes, and company", yOffset: -13 },
-    { font: "/F2" as const, size: 9, text: "policies. A detailed salary breakup will be provided separately, where applicable.", yOffset: -13 },
+    { font: "/F2" as const, size: 8.5, text: `Basic (40%): Rs. ${breakup.fmt(breakup.basicAnnual)}/yr  |  HRA (20%): Rs. ${breakup.fmt(breakup.hraAnnual)}/yr  |  Special Allowance: Rs. ${breakup.fmt(breakup.specialAllowanceAnnual)}/yr`, yOffset: -12 },
+    { font: "/F1" as const, size: 8.5, text: `Gross Salary: Rs. ${breakup.fmt(breakup.grossAnnual)}/yr (Rs. ${breakup.fmt(breakup.grossMonthly)}/mo)  |  Employer PF + Gratuity: Rs. ${breakup.fmt(breakup.employerPfAnnual + breakup.gratuityAnnual)}/yr`, yOffset: -12 },
+    { font: "/F2" as const, size: 8.5, text: `Deductions (Employee PF + Prof. Tax + Est. TDS): Rs. ${breakup.fmt(breakup.totalDeductionsAnnual)}/yr`, yOffset: -12 },
+    { font: "/F1" as const, size: 9, text: `Net Take-Home Pay: Rs. ${breakup.fmt(breakup.netAnnual)}/yr (Rs. ${breakup.fmt(breakup.netMonthly)}/month)`, yOffset: -13 },
     { font: "/F1" as const, size: 10.5, text: "2. Joining Formalities", yOffset: -18 },
     { font: "/F2" as const, size: 9, text: "You are requested to report to the HR department on your joining date to complete the required", yOffset: -14 },
     { font: "/F2" as const, size: 9, text: "documentation and onboarding procedures.", yOffset: -13 },
@@ -350,7 +569,7 @@ export function OfferModule({
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch {}
+    } catch { }
 
     // Seed default offers
     return [
@@ -412,21 +631,137 @@ export function OfferModule({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [notice, setNotice] = useState<string>("");
+
+  useEffect(() => {
+    if (!notice) return;
+    const isErr = /could not|error|invalid|please/i.test(notice);
+    window.dispatchEvent(new CustomEvent("bh_admin_toast", { detail: { message: notice, type: isErr ? "error" : "success" } }));
+  }, [notice]);
   const [isSending, setIsSending] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const pendingCandId = sessionStorage.getItem("bh_open_offer_candidate_id");
+    const pendingCtc = sessionStorage.getItem("bh_open_offer_ctc");
+    if (!pendingCandId) return;
+    sessionStorage.removeItem("bh_open_offer_candidate_id");
+    sessionStorage.removeItem("bh_open_offer_ctc");
+    const cand = applications.find((a) => a.id === pendingCandId);
+    if (cand) {
+      handleOpenOfferForCandidate(pendingCtc ? { ...cand, finalCtc: pendingCtc } : cand);
+    }
+  }, [applications]);
+
+  // Admin-uploaded Offer Letter Template state (auto-filled per candidate & kept in DRAFT for review)
+  const [uploadedTemplate, setUploadedTemplate] = useState<OfferLetterTemplate | null>(() => {
+    try {
+      const saved = localStorage.getItem("bh_offer_letter_template");
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [showTemplateEditor, setShowTemplateEditor] = useState(false);
+  const [uploadedSignature, setUploadedSignature] = useState<{ name: string; dataUrl: string; uploadedAt: string } | null>(() => {
+    try {
+      const saved = localStorage.getItem("bh_offer_esignature");
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleUploadSignatureFile = (file: File | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) return;
+      const sig = { name: file.name, dataUrl, uploadedAt: new Date().toLocaleString() };
+      setUploadedSignature(sig);
+      localStorage.setItem("bh_offer_esignature", JSON.stringify(sig));
+      setNotice(`✓ E-Signature "${file.name}" uploaded and attached to offer letters.`);
+      setTimeout(() => setNotice(""), 4000);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleUploadTemplateFile = async (file: File | null) => {
+    if (!file) return;
+    try {
+      let pages: string[] = [];
+      let content = "";
+      if (file.name.toLowerCase().endsWith(".pdf") || file.type === "application/pdf") {
+        const buffer = await file.arrayBuffer();
+        const proxy = await getDocumentProxy(new Uint8Array(buffer));
+        for (let pageNum = 1; pageNum <= proxy.numPages; pageNum++) {
+          const page = await proxy.getPage(pageNum);
+          const textContent = await page.getTextContent();
+          const lines: string[] = [];
+          let currentY: number | null = null;
+          let currentLine = "";
+          for (const item of textContent.items as any[]) {
+            const str = typeof item.str === "string" ? item.str : "";
+            const y = Array.isArray(item.transform) ? Math.round(item.transform[5]) : null;
+            if (currentY !== null && y !== null && Math.abs(y - currentY) > 4) {
+              if (currentLine.trim()) lines.push(currentLine.trimEnd());
+              currentLine = str;
+            } else {
+              currentLine = currentLine ? `${currentLine} ${str}` : str;
+            }
+            currentY = y;
+          }
+          if (currentLine.trim()) lines.push(currentLine.trimEnd());
+          pages.push(lines.join("\n"));
+        }
+        content = pages.map((p, idx) => `--- Page ${idx + 1} ---\n${p}`).join("\n\n");
+      } else {
+        content = await file.text();
+        pages = content
+          .split(/\f|\n--- Page \d+ ---\n/g)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (pages.length === 0) pages = [content];
+      }
+
+      const tpl: OfferLetterTemplate = {
+        name: file.name,
+        content,
+        pages,
+        pageCount: pages.length,
+        uploadedAt: new Date().toLocaleString(),
+      };
+      setUploadedTemplate(tpl);
+      localStorage.setItem("bh_offer_letter_template", JSON.stringify(tpl));
+      setNotice(`✓ Offer Letter "${file.name}" (${pages.length} page${pages.length > 1 ? "s" : ""}) read and stored in memory.`);
+      setTimeout(() => setNotice(""), 4500);
+    } catch {
+      setNotice("Could not read file. Please upload a .pdf, .txt, .html, or .md offer letter.");
+      setTimeout(() => setNotice(""), 3500);
+    }
+  };
 
   // Initialize or open offer for a candidate
   const handleOpenOfferForCandidate = (cand: ApplicationItem) => {
     // Check if offer already exists
     const existing = offers.find((o) => o.candidateId === cand.id);
     if (existing) {
-      setActiveOffer(existing);
+      let hydrated = existing;
+      if (uploadedTemplate && (!existing.filledPages || existing.filledPages.length === 0)) {
+        const filled = fillOfferTemplatePages(uploadedTemplate, existing);
+        hydrated = {
+          ...existing,
+          filledPages: filled.pages,
+          filledTemplateText: filled.combined,
+        };
+      }
+      setActiveOffer(hydrated);
       setEditorMode("PREVIEW");
       setPreviewTab("ALL");
       return;
     }
 
-    // Default 3-page template populated for this candidate
+    // Default 3-page template populated for this candidate (using Round 3 CTC if set)
     const today = new Date();
     const expiry = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
     const formatDate = (d: Date) =>
@@ -448,10 +783,10 @@ export function OfferModule({
       contactNumber: "+91 98480 11221",
       offerDate: formatDate(today),
       referenceNo: `OFFER-${today.getFullYear()}-${String(offers.length + 1).padStart(3, "0")}`,
-      joiningDate: formatDate(new Date(today.getTime() + 14 * 24 * 60 * 60 * 1000)),
-      workLocation: cand.city ? `${cand.city} (Hybrid)` : "Visakhapatnam (Hybrid)",
-      annualCtc: "18,00,000",
-      ctcInWords: "Eighteen Lakhs Rupees Only",
+      joiningDate: cand.joiningDate || formatDate(new Date(today.getTime() + 14 * 24 * 60 * 60 * 1000)),
+      workLocation: cand.workLocation || (cand.city ? `${cand.city} (Hybrid)` : "Visakhapatnam (Hybrid)"),
+      annualCtc: cand.finalCtc || "18,00,000",
+      ctcInWords: cand.ctcInWords || "Eighteen Lakhs Rupees Only",
       employmentType: "Full-Time",
       probationPeriod: "3 Months",
       workingDays: "Monday to Friday",
@@ -462,12 +797,24 @@ export function OfferModule({
       hrManagerName: "Tanuja HR",
       hrDesignation: "Head of Talent Acquisition & HR",
       status: "DRAFT",
-      issuedAt: "Just now",
+      issuedAt: "Draft ready for review",
       offerLetterName: `${(cand.candidateName || "Candidate").replace(/\s+/g, "_")}_3Page_Offer_Letter.pdf`,
     };
 
+    if (uploadedTemplate) {
+      const filled = fillOfferTemplatePages(uploadedTemplate, newOffer);
+      newOffer.filledPages = filled.pages;
+      newOffer.filledTemplateText = filled.combined;
+    }
+
+    // Save immediately as DRAFT for admin review before sending
+    const updatedOffers = [newOffer, ...offers];
+    setOffers(updatedOffers);
+    localStorage.setItem("bh_offers_list", JSON.stringify(updatedOffers));
+    localStorage.setItem(`bh_offer_${newOffer.candidateId}`, JSON.stringify(newOffer));
+
     setActiveOffer(newOffer);
-    setEditorMode("EDIT");
+    setEditorMode("PREVIEW");
     setPreviewTab("ALL");
   };
 
@@ -527,7 +874,9 @@ export function OfferModule({
         tenantSlug: tenant.slug,
         attachmentName: filename,
         customHeading: `Official Employment Offer Letter – ${approvedOffer.jobTitle}`,
-        customBody: `Dear ${approvedOffer.candidateName},\n\nCongratulations! We are delighted to formally offer you the position of ${approvedOffer.jobTitle} at ${approvedOffer.companyName}.\n\nYour Annual CTC is ₹${approvedOffer.annualCtc} (${approvedOffer.ctcInWords}).\n\nYour official 3-Page Offer Letter has been approved by HR leadership and is attached. Please review the terms, conditions, and sign your acceptance in the candidate portal on or before ${approvedOffer.offerExpiryDate}.\n\nJoining Date: ${approvedOffer.joiningDate}\nWork Location: ${approvedOffer.workLocation}`,
+        customBody: approvedOffer.filledTemplateText
+          ? approvedOffer.filledTemplateText
+          : `Dear ${approvedOffer.candidateName},\n\nCongratulations! We are delighted to formally offer you the position of ${approvedOffer.jobTitle} at ${approvedOffer.companyName}.\n\nYour Annual CTC is ₹${approvedOffer.annualCtc} (${approvedOffer.ctcInWords}).\n\nYour official 3-Page Offer Letter has been approved by HR leadership and is attached. Please review the terms, conditions, and sign your acceptance in the candidate portal on or before ${approvedOffer.offerExpiryDate}.\n\nJoining Date: ${approvedOffer.joiningDate}\nWork Location: ${approvedOffer.workLocation}`,
       });
 
       // 6. Trigger automatic download of the approved 3-page PDF
@@ -568,11 +917,11 @@ export function OfferModule({
     const updatedOffers = offers.map((o) =>
       o.id === offerId
         ? {
-            ...o,
-            status: "ACCEPTED" as const,
-            signedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " (Verified)",
-            signedName: o.candidateName,
-          }
+          ...o,
+          status: "ACCEPTED" as const,
+          signedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " (Verified)",
+          signedName: o.candidateName,
+        }
         : o
     );
     setOffers(updatedOffers);
@@ -606,12 +955,14 @@ export function OfferModule({
 
   return (
     <div className="space-y-6">
-      {/* ── MODULE HEADER ── */}
+      {!activeOffer ? (
+        <>
+      {/* ── CLEAN HEADER ── */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Offers & Contracts</h1>
-          <p className="text-sm text-ink-muted">
-            Manage final shortlisted candidates, prepare and edit 3-page formal employment offer letters, and send approved offer PDFs.
+          <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Offers</h1>
+          <p className="text-xs text-ink-muted">
+            Upload your offer letter template &amp; e-signature, and manage candidate offer letters.
           </p>
         </div>
 
@@ -625,346 +976,412 @@ export function OfferModule({
         </div>
       </div>
 
-      {/* ── OVERVIEW METRICS ── */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-        <Card className="p-4 border-line">
-          <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">Shortlisted Candidates</span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold text-brand">{shortlistedCandidates.length}</span>
-            <span className="text-xs text-ink-muted">Ready for offer issuance</span>
-          </div>
-        </Card>
-
-        <Card className="p-4 border-amber-300 bg-amber-50/40">
-          <span className="text-xs font-bold uppercase tracking-wider text-amber-900">Pending Signature</span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold text-amber-900">{pendingCount}</span>
-            <span className="text-xs text-amber-700">Awaiting candidate e-sign</span>
-          </div>
-        </Card>
-
-        <Card className="p-4 border-emerald-300 bg-emerald-50/40">
-          <span className="text-xs font-bold uppercase tracking-wider text-emerald-900">Accepted Offers</span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold text-emerald-900">{acceptedCount}</span>
-            <span className="text-xs text-emerald-700">Ready for Onboarding</span>
-          </div>
-        </Card>
-
-        <Card className="p-4 border-line">
-          <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">Total Prepared</span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold text-ink">{totalOffers}</span>
-            <span className="text-xs text-ink-muted">3-Page Offer Letters</span>
-          </div>
-        </Card>
-      </div>
-
-      {/* ── SECTION 1: FINAL SHORTLISTED CANDIDATES TABLE ── */}
-      <Card className="p-5 space-y-4 border-line">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-3">
+      {/* ── OFFER LETTER TEMPLATE & E-SIGNATURE UPLOAD ── */}
+      <Card className="p-5 space-y-3 border-line bg-white">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-ink flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-brand text-brand-fg text-xs font-bold">
-                ✓
-              </span>
-              Final Shortlisted Candidates Ready for Offer
+              <File size={16} className="text-indigo-600" />
+              <span>Offer Letter Template &amp; E-Signature</span>
             </h3>
-            <p className="text-xs text-ink-muted">
-              Select any candidate to prepare, customize, approve, and send their official 3-page offer letter.
+            <p className="text-xs text-ink-muted mt-0.5">
+              Upload your offer letter (.pdf, .txt, .html, .md — any number of pages). The system reads every page, preserves your exact wording, and only fills candidate details &amp; CTC calculations.
             </p>
           </div>
-          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-brand/10 text-brand">
-            {shortlistedCandidates.length} candidate(s) shortlisted
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 rounded-xl bg-brand hover:opacity-90 text-white px-3.5 py-2 text-xs font-bold cursor-pointer shadow-xs transition-all">
+              <span>{uploadedTemplate ? "Replace Offer Letter" : "Upload Offer Letter"}</span>
+              <input
+                type="file"
+                accept=".pdf,.txt,.html,.htm,.md"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  void handleUploadTemplateFile(file);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <label className="inline-flex items-center gap-1.5 rounded-xl border border-brand bg-white hover:bg-brand/5 text-brand px-3.5 py-2 text-xs font-bold cursor-pointer shadow-xs transition-all">
+              <span>{uploadedSignature ? "Replace E-Signature" : "Upload E-Signature"}</span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/svg+xml"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  handleUploadSignatureFile(file);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {uploadedTemplate && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setShowTemplateEditor((v) => !v)}
+                className="text-xs font-semibold"
+              >
+                {showTemplateEditor ? "Hide Pages" : "View Pages"}
+              </Button>
+            )}
+          </div>
         </div>
 
-        {shortlistedCandidates.length === 0 ? (
-          <div className="p-8 text-center text-xs text-ink-muted">
-            No candidates are currently marked as Shortlisted or Selected. Candidates moving through the hiring pipeline will appear here.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-line bg-canvas/60 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-                <tr>
-                  <th className="py-2.5 px-3">Candidate</th>
-                  <th className="py-2.5 px-3">Role & Dept</th>
-                  <th className="py-2.5 px-3">Match Score</th>
-                  <th className="py-2.5 px-3">Pipeline Stage</th>
-                  <th className="py-2.5 px-3">3-Page Offer Status</th>
-                  <th className="py-2.5 px-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line/60">
-                {shortlistedCandidates.map((cand) => {
-                  const existingOffer = offers.find((o) => o.candidateId === cand.id);
-                  const isAccepted = existingOffer?.status === "ACCEPTED";
-                  const isPending = existingOffer?.status === "PENDING_SIGNATURE";
-                  const isDraft = existingOffer?.status === "DRAFT";
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
+          {uploadedTemplate ? (
+            <span className="font-semibold text-emerald-700">
+              Active Offer Letter: {uploadedTemplate.name} ({uploadedTemplate.pageCount || uploadedTemplate.pages?.length || 1} page{(uploadedTemplate.pageCount || uploadedTemplate.pages?.length || 1) > 1 ? "s" : ""} in memory)
+            </span>
+          ) : (
+            <span>No offer letter uploaded yet (using built-in 3-Page Offer Letter).</span>
+          )}
+          {uploadedSignature && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-semibold text-emerald-800">
+              <Check size={11} /> E-Signature: {uploadedSignature.name}
+            </span>
+          )}
+        </div>
 
-                  return (
-                    <tr key={cand.id} className="hover:bg-canvas/40 transition-colors">
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-ink text-white font-bold text-xs">
-                            {(cand.candidateName || cand.email)[0]?.toUpperCase()}
-                          </span>
-                          <div>
-                            <strong className="block font-semibold text-ink text-xs">
-                              {cand.candidateName || cand.email.split("@")[0]}
-                            </strong>
-                            <span className="text-[11px] text-ink-muted">{cand.email}</span>
-                            {cand.phone && <span className="text-[11px] text-ink-muted block">• {cand.phone}</span>}
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <strong className="font-semibold text-ink block text-xs">{cand.jobTitle}</strong>
-                        <span className="text-[11px] text-ink-muted">{cand.department || "Technology"}</span>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <span className="font-bold text-brand text-xs">{cand.score}/100</span>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200">
-                          {cand.stage}
-                        </span>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        {isAccepted ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[10px] font-bold border border-emerald-300">
-                            <Check size={11} /> Accepted & Signed
-                          </span>
-                        ) : isPending ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-[10px] font-bold border border-amber-300">
-                            <Clock size={11} /> Sent • Awaiting Sign
-                          </span>
-                        ) : isDraft ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 text-blue-800 px-2.5 py-0.5 text-[10px] font-bold border border-blue-300">
-                            Drafted • Ready for HR
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 px-2.5 py-0.5 text-[10px] font-semibold">
-                            Ready to Prepare Offer
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="py-3 px-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            variant={existingOffer ? "ghost" : "primary"}
-                            onClick={() => handleOpenOfferForCandidate(cand)}
-                            className="text-xs font-semibold flex items-center gap-1 shadow-xs"
-                          >
-                            <File size={13} />
-                            <span>{existingOffer ? "View / Edit 3-Page Offer" : "Prepare 3-Page Offer"}</span>
-                          </Button>
-
-                          {existingOffer && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleDownloadPdf(existingOffer)}
-                              className="text-xs font-semibold flex items-center gap-1"
-                              title="Download 3-Page PDF"
-                            >
-                              <Download size={13} />
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        {showTemplateEditor && uploadedTemplate && (
+          <div className="space-y-2 pt-2 border-t border-line">
+            <textarea
+              rows={6}
+              value={uploadedTemplate.content}
+              onChange={(e) => {
+                const updated = { ...uploadedTemplate, content: e.target.value };
+                setUploadedTemplate(updated);
+                localStorage.setItem("bh_offer_letter_template", JSON.stringify(updated));
+              }}
+              className="w-full rounded-xl border border-line bg-white p-3 text-xs font-mono text-ink focus:border-indigo-500 focus:outline-none"
+            />
           </div>
         )}
       </Card>
 
-      {/* ── SECTION 2: ACTIVE 3-PAGE OFFERS TRACKER ── */}
+      {/* ── OFFER LETTER CANDIDATES LIST ── */}
       <Card className="p-5 space-y-4 border-line">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-3">
           <div>
-            <h3 className="text-sm font-bold text-ink">Issued 3-Page Offer Letters ({offers.length})</h3>
-            <p className="text-xs text-ink-muted">Track candidate signatures, verify employment terms, and advance hired talent to Onboarding.</p>
+            <h3 className="text-sm font-bold text-ink">Offer Letter Candidates ({shortlistedCandidates.length})</h3>
+            <p className="text-xs text-ink-muted">
+              Candidates who cleared the final round or have an offer letter sent.
+            </p>
           </div>
-
-          <div className="flex items-center gap-2">
-            <div className="relative w-48 sm:w-56">
-              <span className="absolute left-2.5 top-2 text-ink-muted">
-                <Search size={13} />
-              </span>
-              <input
-                type="text"
-                placeholder="Search candidate/role..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-lg border border-line bg-surface pl-7 pr-2.5 py-1 text-xs text-ink focus:border-brand focus:outline-none"
-              />
-            </div>
+          <div className="relative w-full sm:w-64">
+            <span className="absolute left-2.5 top-2 text-ink-muted">
+              <Search size={13} />
+            </span>
+            <input
+              type="text"
+              placeholder="Search candidate or role..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full rounded-lg border border-line bg-surface pl-7 pr-2.5 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+            />
           </div>
         </div>
 
-        <div className="space-y-3">
-          {offers
-            .filter((o) => {
-              if (!searchQuery.trim()) return true;
-              const q = searchQuery.toLowerCase();
-              return o.candidateName.toLowerCase().includes(q) || o.jobTitle.toLowerCase().includes(q) || o.candidateEmail.toLowerCase().includes(q);
-            })
-            .map((offer) => {
-              const isAccepted = offer.status === "ACCEPTED";
-              const isPending = offer.status === "PENDING_SIGNATURE";
+        {(() => {
+          const q = searchQuery.trim().toLowerCase();
+          const offerOnlyRows = offers
+            .filter((o) => !shortlistedCandidates.some((c) => c.id === o.candidateId))
+            .map((o) => ({
+              id: o.candidateId,
+              candidateName: o.candidateName,
+              email: o.candidateEmail,
+              phone: "",
+              jobTitle: o.jobTitle,
+              department: o.department,
+              existingOffer: o,
+            }));
 
-              return (
-                <div
-                  key={offer.id}
-                  className={`p-4 rounded-xl border transition-all space-y-3 ${
-                    isAccepted
-                      ? "border-emerald-300 bg-emerald-50/20"
-                      : isPending
-                      ? "border-amber-300 bg-amber-50/20"
-                      : "border-line bg-white"
-                  }`}
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-line pb-2.5 gap-2">
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand/10 text-brand font-bold text-xs">
-                        📜
-                      </span>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-xs text-ink">{offer.candidateName}</h4>
-                          <span className="rounded-md bg-canvas px-2 py-0.5 text-[10px] font-semibold text-ink-2 border border-line">
-                            {offer.jobTitle}
+          const combinedRows = [
+            ...shortlistedCandidates.map((cand) => ({
+              id: cand.id,
+              candidateName: cand.candidateName || cand.email.split("@")[0] || cand.email,
+              email: cand.email,
+              phone: cand.phone || "",
+              jobTitle: cand.jobTitle,
+              department: cand.department || "Technology",
+              cand,
+              existingOffer: offers.find((o) => o.candidateId === cand.id),
+            })),
+            ...offerOnlyRows.map((o) => ({ ...o, cand: null as (typeof shortlistedCandidates)[number] | null })),
+          ].filter((row) => {
+            if (!q) return true;
+            return (
+              (row.candidateName || "").toLowerCase().includes(q) ||
+              row.jobTitle.toLowerCase().includes(q) ||
+              row.email.toLowerCase().includes(q)
+            );
+          });
+
+          if (combinedRows.length === 0) {
+            return (
+              <div className="p-8 text-center text-xs text-ink-muted">
+                No candidates with offers or shortlisted from final round yet.
+              </div>
+            );
+          }
+
+          return (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-line bg-canvas/60 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                  <tr>
+                    <th className="py-2.5 px-3">Candidate</th>
+                    <th className="py-2.5 px-3">Role &amp; Dept</th>
+                    <th className="py-2.5 px-3">Annual CTC</th>
+                    <th className="py-2.5 px-3">Offer Status</th>
+                    <th className="py-2.5 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line/60">
+                  {combinedRows.map((row) => {
+                    const existingOffer = row.existingOffer;
+                    const isAccepted = existingOffer?.status === "ACCEPTED";
+                    const isPending = existingOffer?.status === "PENDING_SIGNATURE";
+                    const isDraft = existingOffer?.status === "DRAFT";
+
+                    return (
+                      <tr key={row.id} className="hover:bg-canvas/40 transition-colors">
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-2.5">
+                            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-ink text-white font-bold text-xs">
+                              {(row.candidateName || row.email)[0]?.toUpperCase()}
+                            </span>
+                            <div>
+                              <strong className="block font-semibold text-ink text-xs">{row.candidateName}</strong>
+                              <span className="text-[11px] text-ink-muted">{row.email}</span>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-3">
+                          <strong className="font-semibold text-ink block text-xs">{row.jobTitle}</strong>
+                          <span className="text-[11px] text-ink-muted">{row.department}</span>
+                        </td>
+
+                        <td className="py-3 px-3">
+                          <span className="font-semibold text-ink text-xs">
+                            {existingOffer ? `₹ ${existingOffer.annualCtc}` : "—"}
                           </span>
-                        </div>
-                        <span className="text-[11px] text-ink-muted">{offer.candidateEmail} • Ref: {offer.referenceNo}</span>
-                      </div>
-                    </div>
+                        </td>
 
-                    <div className="flex items-center gap-2">
-                      {isAccepted ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[11px] font-bold border border-emerald-300">
-                          <Check size={12} /> Accepted & Signed on {offer.signedAt || "Verified"}
-                        </span>
-                      ) : isPending ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-[11px] font-bold border border-amber-300">
-                          <Clock size={12} /> Sent to Candidate • Valid until {offer.offerExpiryDate}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 text-blue-800 px-2.5 py-0.5 text-[11px] font-bold border border-blue-300">
-                          Drafted • Ready for HR Approval
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                        <td className="py-3 px-3">
+                          {isAccepted ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[10px] font-bold border border-emerald-300">
+                              <Check size={11} /> Signed &amp; Accepted
+                            </span>
+                          ) : isPending ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-[10px] font-bold border border-amber-300">
+                              <Clock size={11} /> Sent • Awaiting Sign
+                            </span>
+                          ) : isDraft ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 text-blue-800 px-2.5 py-0.5 text-[10px] font-bold border border-blue-300">
+                              Drafted • Ready for Approval
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 px-2.5 py-0.5 text-[10px] font-semibold">
+                              Ready for Offer
+                            </span>
+                          )}
+                        </td>
 
-                  {/* 3-Page Terms Summary */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 rounded-lg bg-canvas/60 p-2.5 text-xs border border-line/60">
-                    <div>
-                      <span className="text-[10px] font-medium text-ink-muted block uppercase">Annual CTC</span>
-                      <strong className="text-ink text-xs">₹ {offer.annualCtc}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-medium text-ink-muted block uppercase">Employment Type</span>
-                      <strong className="text-ink text-xs">{offer.employmentType}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-medium text-ink-muted block uppercase">Joining Date</span>
-                      <strong className="text-ink text-xs">{offer.joiningDate}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-medium text-ink-muted block uppercase">Probation Period</span>
-                      <strong className="text-ink text-xs">{offer.probationPeriod}</strong>
-                    </div>
-                  </div>
+                        <td className="py-3 px-3 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              variant={existingOffer ? "ghost" : "primary"}
+                              onClick={() => {
+                                if (existingOffer) {
+                                  setActiveOffer(existingOffer);
+                                  setEditorMode("PREVIEW");
+                                  setPreviewTab("ALL");
+                                } else if (row.cand) {
+                                  handleOpenOfferForCandidate(row.cand);
+                                }
+                              }}
+                              className="text-xs font-semibold flex items-center gap-1 shadow-xs"
+                            >
+                              <File size={13} />
+                              <span>{existingOffer ? "View / Edit Offer" : "Prepare Offer"}</span>
+                            </Button>
 
-                  {/* Footer Actions */}
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-1">
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setActiveOffer(offer);
-                          setEditorMode("PREVIEW");
-                          setPreviewTab("ALL");
-                        }}
-                        className="text-xs font-semibold flex items-center gap-1 border border-line"
-                      >
-                        <Eye size={13} />
-                        <span>View / Edit 3-Page Offer</span>
-                      </Button>
+                            {existingOffer && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleDownloadPdf(existingOffer)}
+                                className="text-xs font-semibold flex items-center gap-1"
+                                title="Download PDF"
+                              >
+                                <Download size={13} />
+                              </Button>
+                            )}
 
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleDownloadPdf(offer)}
-                        className="text-xs font-semibold flex items-center gap-1 border border-line"
-                      >
-                        <Download size={13} />
-                        <span>Download 3-Page PDF</span>
-                      </Button>
+                            {isPending && existingOffer && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleMarkAccepted(existingOffer.id)}
+                                className="text-xs font-semibold text-emerald-700 hover:bg-emerald-50 border border-emerald-200"
+                              >
+                                <Check size={12} />
+                                <span>Mark Signed</span>
+                              </Button>
+                            )}
 
-                      <button
-                        type="button"
-                        onClick={() => handleCopySigningLink(offer)}
-                        className="text-xs font-semibold text-brand hover:underline flex items-center gap-1 ml-1"
-                      >
-                        <Copy size={12} />
-                        <span>{copiedId === offer.id ? "Link Copied!" : "Candidate Portal Link"}</span>
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {isPending && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleMarkAccepted(offer.id)}
-                          className="text-xs font-bold text-emerald-700 hover:bg-emerald-50 border border-emerald-300"
-                        >
-                          <Check size={13} />
-                          <span>Mark Signed / Accepted</span>
-                        </Button>
-                      )}
-
-                      {isAccepted && onNavigateToOnboarding && (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          onClick={() => onNavigateToOnboarding(offer.candidateId)}
-                          className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 shadow-sm"
-                        >
-                          <span>Advance to Onboarding →</span>
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-        </div>
+                            {isAccepted && existingOffer && onNavigateToOnboarding && (
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                onClick={() => onNavigateToOnboarding(existingOffer.candidateId)}
+                                className="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+                              >
+                                Onboarding →
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
       </Card>
-
-      {/* ── MODAL: 3-PAGE EDITABLE OFFER LETTER & LIVE PREVIEW ── */}
-      <Modal
-        open={Boolean(activeOffer)}
-        onClose={() => setActiveOffer(null)}
-        title={activeOffer ? `3-Page Formal Offer Letter — ${activeOffer.candidateName}` : "Offer Letter"}
-        subtitle={activeOffer ? `${activeOffer.jobTitle} • Ref: ${activeOffer.referenceNo}` : ""}
-      >
-        {activeOffer && (
+        </>
+      ) : (
+        <div className="space-y-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => setActiveOffer(null)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-ink transition-colors cursor-pointer"
+              >
+                <span>&larr; Back to Offers</span>
+              </button>
+              <h1 className="text-2xl font-bold tracking-tight text-ink">
+                3-Page Formal Offer Letter — {activeOffer.candidateName}
+              </h1>
+              <p className="text-xs text-ink-muted">
+                {activeOffer.jobTitle} • Ref: {activeOffer.referenceNo}
+              </p>
+            </div>
+            {notice && (
+              <div className="flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-800 shadow-xs">
+                <Check size={14} />
+                <span>{notice}</span>
+              </div>
+            )}
+          </div>
           <div className="space-y-4">
+            {/* CTC & Candidate Details Auto-Fill Bar (Updates all uploaded pages + Gross/Net calculations) */}
+            <div className="rounded-xl border border-line bg-canvas/60 p-3.5 flex flex-wrap items-end gap-3">
+              <div className="min-w-[180px] flex-1">
+                <label className="text-[10px] font-bold uppercase text-ink-muted block mb-1">
+                  Annual CTC (₹)
+                </label>
+                <input
+                  type="text"
+                  value={activeOffer.annualCtc}
+                  onChange={(e) => {
+                    const nextOffer = { ...activeOffer, annualCtc: e.target.value };
+                    if (uploadedTemplate) {
+                      const filled = fillOfferTemplatePages(uploadedTemplate, nextOffer);
+                      nextOffer.filledPages = filled.pages;
+                      nextOffer.filledTemplateText = filled.combined;
+                    }
+                    setActiveOffer(nextOffer);
+                  }}
+                  className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-bold text-ink focus:border-brand focus:outline-none"
+                />
+              </div>
+              <div className="min-w-[160px] flex-1">
+                <label className="text-[10px] font-bold uppercase text-ink-muted block mb-1">
+                  Joining Date
+                </label>
+                <input
+                  type="text"
+                  value={activeOffer.joiningDate}
+                  onChange={(e) => {
+                    const nextOffer = { ...activeOffer, joiningDate: e.target.value };
+                    if (uploadedTemplate) {
+                      const filled = fillOfferTemplatePages(uploadedTemplate, nextOffer);
+                      nextOffer.filledPages = filled.pages;
+                      nextOffer.filledTemplateText = filled.combined;
+                    }
+                    setActiveOffer(nextOffer);
+                  }}
+                  className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
+                />
+              </div>
+              <div className="text-xs text-ink-muted">
+                {(() => {
+                  const b = computeSalaryBreakup(activeOffer.annualCtc);
+                  return (
+                    <span className="font-semibold text-emerald-700">
+                      Gross: ₹{b.fmt(b.grossMonthly)}/mo • Net Take-Home: ₹{b.fmt(b.netMonthly)}/mo
+                    </span>
+                  );
+                })()}
+              </div>
+            </div>
+
+            {/* Auto-Filled Uploaded Template Multi-Page Preview (kept in DRAFT until HR approves & sends) */}
+            {(activeOffer.filledPages?.length || activeOffer.filledTemplateText || uploadedTemplate) && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-bold text-indigo-950">
+                      Uploaded Offer Letter Preview ({uploadedTemplate?.name || "Uploaded Document"} •{" "}
+                      {activeOffer.filledPages?.length || uploadedTemplate?.pageCount || 1} Page
+                      {(activeOffer.filledPages?.length || uploadedTemplate?.pageCount || 1) > 1 ? "s" : ""})
+                    </span>
+                    <p className="text-[11px] text-indigo-900/80">
+                      Exact uploaded pages preserved — only candidate details and CTC calculations are updated.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      if (!uploadedTemplate) return;
+                      const filled = fillOfferTemplatePages(uploadedTemplate, activeOffer);
+                      setActiveOffer({
+                        ...activeOffer,
+                        filledPages: filled.pages,
+                        filledTemplateText: filled.combined,
+                      });
+                    }}
+                    className="text-xs"
+                  >
+                    Re-sync CTC &amp; Details
+                  </Button>
+                </div>
+                <div className="max-h-72 overflow-y-auto space-y-3 pr-1">
+                  {(activeOffer.filledPages && activeOffer.filledPages.length > 0
+                    ? activeOffer.filledPages
+                    : [activeOffer.filledTemplateText || ""]
+                  ).map((pageText, pIdx, arr) => (
+                    <div key={pIdx} className="rounded-xl border border-line bg-white p-4 shadow-xs space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted border-b border-line pb-1">
+                        Page {pIdx + 1} of {arr.length}
+                      </div>
+                      <pre className="whitespace-pre-wrap font-sans text-xs text-ink leading-relaxed">
+                        {pageText}
+                      </pre>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Top Toolbar: Switch between Preview & Edit Mode, and Page Tabs */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 rounded-xl bg-canvas/80 border border-line">
               {/* Mode Toggle */}
@@ -972,9 +1389,8 @@ export function OfferModule({
                 <button
                   type="button"
                   onClick={() => setEditorMode("PREVIEW")}
-                  className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-all ${
-                    editorMode === "PREVIEW" ? "bg-brand text-brand-fg font-bold shadow-xs" : "text-ink hover:text-brand"
-                  }`}
+                  className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-all ${editorMode === "PREVIEW" ? "bg-brand text-brand-fg font-bold shadow-xs" : "text-ink hover:text-brand"
+                    }`}
                 >
                   <Eye size={13} />
                   <span>3-Page Document Preview</span>
@@ -982,9 +1398,8 @@ export function OfferModule({
                 <button
                   type="button"
                   onClick={() => setEditorMode("EDIT")}
-                  className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-all ${
-                    editorMode === "EDIT" ? "bg-brand text-brand-fg font-bold shadow-xs" : "text-ink hover:text-brand"
-                  }`}
+                  className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-all ${editorMode === "EDIT" ? "bg-brand text-brand-fg font-bold shadow-xs" : "text-ink hover:text-brand"
+                    }`}
                 >
                   <File size={13} />
                   <span>Edit Offer Details</span>
@@ -1451,8 +1866,55 @@ export function OfferModule({
                           ).
                         </p>
                         <p className="text-xs leading-relaxed text-slate-600 mt-0.5">
-                          Your salary will be paid monthly, subject to applicable statutory deductions, taxes, and company policies. A detailed salary breakup will be provided separately, where applicable.
+                          Your salary will be paid monthly, subject to applicable statutory deductions, taxes, and company policies. Complete salary breakup:
                         </p>
+                        {(() => {
+                          const b = computeSalaryBreakup(activeOffer.annualCtc);
+                          return (
+                            <div className="mt-2.5 rounded-lg border border-slate-200 bg-slate-50/80 p-3 text-[11px] space-y-1.5">
+                              <div className="grid grid-cols-3 font-bold text-slate-800 border-b border-slate-200 pb-1">
+                                <span>Component</span>
+                                <span className="text-right">Monthly (₹)</span>
+                                <span className="text-right">Annual (₹)</span>
+                              </div>
+                              <div className="grid grid-cols-3 text-slate-700">
+                                <span>Basic Salary (40%)</span>
+                                <span className="text-right tabular-nums">{b.fmt(Math.round(b.basicAnnual / 12))}</span>
+                                <span className="text-right tabular-nums">{b.fmt(b.basicAnnual)}</span>
+                              </div>
+                              <div className="grid grid-cols-3 text-slate-700">
+                                <span>HRA (20%)</span>
+                                <span className="text-right tabular-nums">{b.fmt(Math.round(b.hraAnnual / 12))}</span>
+                                <span className="text-right tabular-nums">{b.fmt(b.hraAnnual)}</span>
+                              </div>
+                              <div className="grid grid-cols-3 text-slate-700">
+                                <span>Special Allowance</span>
+                                <span className="text-right tabular-nums">{b.fmt(Math.round(b.specialAllowanceAnnual / 12))}</span>
+                                <span className="text-right tabular-nums">{b.fmt(b.specialAllowanceAnnual)}</span>
+                              </div>
+                              <div className="grid grid-cols-3 font-bold text-slate-900 border-t border-slate-200 pt-1">
+                                <span>Gross Salary</span>
+                                <span className="text-right tabular-nums">{b.fmt(b.grossMonthly)}</span>
+                                <span className="text-right tabular-nums">{b.fmt(b.grossAnnual)}</span>
+                              </div>
+                              <div className="grid grid-cols-3 text-slate-600">
+                                <span>Employer PF + Gratuity</span>
+                                <span className="text-right tabular-nums">{b.fmt(Math.round((b.employerPfAnnual + b.gratuityAnnual) / 12))}</span>
+                                <span className="text-right tabular-nums">{b.fmt(b.employerPfAnnual + b.gratuityAnnual)}</span>
+                              </div>
+                              <div className="grid grid-cols-3 text-rose-700">
+                                <span>Deductions (Emp PF + PT + Est. TDS)</span>
+                                <span className="text-right tabular-nums">-{b.fmt(Math.round(b.totalDeductionsAnnual / 12))}</span>
+                                <span className="text-right tabular-nums">-{b.fmt(b.totalDeductionsAnnual)}</span>
+                              </div>
+                              <div className="grid grid-cols-3 font-extrabold text-emerald-800 border-t border-slate-300 pt-1 text-xs">
+                                <span>Net Take-Home Pay</span>
+                                <span className="text-right tabular-nums">₹ {b.fmt(b.netMonthly)}</span>
+                                <span className="text-right tabular-nums">₹ {b.fmt(b.netAnnual)}</span>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div>
@@ -1652,9 +2114,24 @@ export function OfferModule({
                           />
                         </div>
                         <p className="text-slate-600 font-semibold">{activeOffer.companyName}</p>
-                        <p className="text-slate-500 pt-3">
-                          Authorized Signature: ____________________________________________________
-                        </p>
+                        <div className="pt-3 space-y-1.5">
+                          {uploadedSignature ? (
+                            <div className="space-y-1">
+                              <img
+                                src={uploadedSignature.dataUrl}
+                                alt="Authorized E-Signature"
+                                className="h-12 max-w-[180px] object-contain"
+                              />
+                              <p className="text-[11px] text-slate-500 border-t border-slate-300 pt-1 inline-block min-w-[240px]">
+                                Authorized Signature ({activeOffer.hrManagerName || "HR Leadership"})
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="text-slate-500">
+                              Authorized Signature: ____________________________________________________
+                            </p>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -1761,8 +2238,8 @@ export function OfferModule({
               </div>
             </div>
           </div>
-        )}
-      </Modal>
+        </div>
+      )}
     </div>
   );
 }
