@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { initials } from "@/lib/format";
 import { useTenantCtx } from "@/components/layout/TenantContext";
-import { Lock, Mail, Shield, Alert, ExternalLink } from "@/components/ui/icons";
+import { Lock, Mail, Shield, Alert } from "@/components/ui/icons";
 
 interface AdminLoginPageProps {
   onLoginSuccess?: () => void;
@@ -109,14 +108,6 @@ export function AdminLoginPage({ onLoginSuccess }: AdminLoginPageProps) {
               </span>
             </div>
           </div>
-
-          <Link
-            to={`/${tenant.slug || "brutallyhired"}/applications`}
-            className="flex items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 no-underline hover:bg-teal-100 transition-colors"
-          >
-            <span>← Go to Candidate Portal</span>
-            <ExternalLink size={14} />
-          </Link>
         </div>
       </header>
 

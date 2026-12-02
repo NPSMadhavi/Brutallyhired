@@ -224,7 +224,7 @@ export function ReviewStep() {
               resumeMatchedSkills: aiEval.matchedSkills,
               resumeMissingSkills: aiEval.missingSkills,
               holdReason: aiEval.suitable ? undefined : aiEval.summary,
-              submittedAt: "Just now",
+              submittedAt: new Date().toISOString(),
               notes: aiEval.suitable
                 ? `AI Resume Fit Passed (${aiEval.score}/100): ${aiEval.summary}`
                 : `On Hold — AI Resume Fit (${aiEval.score}/100): ${aiEval.summary}`,

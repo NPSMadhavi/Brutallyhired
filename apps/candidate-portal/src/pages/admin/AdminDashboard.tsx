@@ -323,6 +323,27 @@ function downloadCandidateResume(url: string, filename: string) {
     });
 }
 
+function formatAppliedTime(value?: string): string {
+  if (!value) return "Recently";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  const diffMs = Date.now() - parsed.getTime();
+  const diffMins = Math.floor(diffMs / 60000);
+  if (diffMins < 1) return "Just now";
+  if (diffMins < 60) return `${diffMins}m ago`;
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const dateStart = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()).getTime();
+  const dayDiff = Math.round((todayStart - dateStart) / (24 * 3600 * 1000));
+  if (dayDiff === 0) {
+    const diffHours = Math.floor(diffMins / 60);
+    return `${diffHours}h ago`;
+  }
+  if (dayDiff === 1) return "Yesterday";
+  if (dayDiff > 1 && dayDiff < 7) return `${dayDiff}d ago`;
+  return parsed.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
+
 function AdminSubPage({
   open,
   onClose,
@@ -340,7 +361,7 @@ function AdminSubPage({
 }) {
   if (!open) return null;
   return (
-    <div className="space-y-6">
+    <div className="rise space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
         <div className="space-y-1">
           <button
@@ -2278,7 +2299,7 @@ export function AdminDashboard() {
           hardScore: Math.round(candScore * 0.9),
           preferredScore: candScore,
           experience: candExp,
-          submittedAt: "Just now",
+          submittedAt: new Date().toISOString(),
           currentCtc: "₹ 12.0 LPA",
           expectedCtc: "₹ 18.0 LPA",
           noticePeriod: "30 Days",
@@ -2655,7 +2676,7 @@ export function AdminDashboard() {
         <div className="space-y-6">
           {/* Brand Mark in Sidebar */}
           <div className="flex items-center gap-3 px-2 pt-2">
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-brand text-brand-fg font-bold text-sm shadow-xs">
+            <div className="sheen grid h-9 w-9 place-items-center rounded-xl bg-brand text-brand-fg font-bold text-sm shadow-xs">
               {initials(tenant.name || "T")}
             </div>
             <div className="min-w-0">
@@ -2720,18 +2741,6 @@ export function AdminDashboard() {
 
         {/* Sidebar Footer */}
         <div className="space-y-3 border-t border-line pt-4">
-          <Link
-            to={`/${tenant.slug}/applications`}
-            className="flex items-center justify-between rounded-xl border border-line-2 bg-canvas px-3 py-2 text-xs font-semibold text-ink-2 no-underline hover:border-brand hover:text-brand transition-all"
-            title="Switch back to candidate view"
-          >
-            <span className="flex items-center gap-2">
-              <ExternalLink size={14} />
-              Candidate Portal
-            </span>
-            <ChevronRight size={14} className="text-ink-muted" />
-          </Link>
-
           <div className="flex items-center justify-between px-2 py-1">
             <div className="flex items-center gap-2.5 min-w-0">
               <Avatar name={loggedInAdmin.name} size={34} />
@@ -2782,7 +2791,12 @@ export function AdminDashboard() {
           }}
           onSelectJob={() => setActiveTab("jobs")}
         />
-        {!hasActiveSubPage && (newJobOpen ? (
+        {!hasActiveSubPage && (
+          <div
+            key={`${activeTab}-${activeReviewApp?.id ?? ""}-${newJobOpen ? "new" : ""}-${editingJob?.id ?? ""}`}
+            className="rise space-y-6"
+          >
+            {(newJobOpen ? (
           <div className="space-y-6">
             {/* Full-page Create Job Header + 2-Step Indicator (matching Image 2) */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -3236,7 +3250,7 @@ export function AdminDashboard() {
                       <th className="pb-3 pr-2 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-line/60">
+                  <tbody className="divide-y divide-line/60 stagger">
                     {filteredApps.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-8 text-center text-xs text-ink-muted">
@@ -3280,7 +3294,7 @@ export function AdminDashboard() {
                               )}
                             </div>
                           </td>
-                          <td className="py-3.5 text-xs text-ink-muted whitespace-nowrap">{app.submittedAt}</td>
+                          <td className="py-3.5 text-xs text-ink-muted whitespace-nowrap">{formatAppliedTime(app.submittedAt)}</td>
                           <td className="py-3.5 pr-2 text-right" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
@@ -3396,7 +3410,7 @@ export function AdminDashboard() {
                       Candidate Profile & Application Review
                     </h1>
                     <p className="text-xs text-ink-muted">
-                      Applied for {activeReviewApp.jobTitle} • {activeReviewApp.submittedAt}
+                      Applied for {activeReviewApp.jobTitle} • {formatAppliedTime(activeReviewApp.submittedAt)}
                     </p>
                   </div>
                 </div>
@@ -3499,7 +3513,7 @@ export function AdminDashboard() {
                 </div>
                 <div className="rounded-xl border border-line bg-white p-4 shadow-xs">
                   <span className="text-[11px] uppercase font-semibold text-ink-muted block">Applied Date</span>
-                  <span className="mt-1 block text-ink font-medium text-sm">{activeReviewApp.submittedAt}</span>
+                  <span className="mt-1 block text-ink font-medium text-sm">{formatAppliedTime(activeReviewApp.submittedAt)}</span>
                 </div>
               </div>
 
@@ -3663,89 +3677,6 @@ export function AdminDashboard() {
                         </Button>
                       </div>
                     )}
-
-                    <div className="space-y-2">
-                      <strong className="text-ink block">Record Outbound Call / WhatsApp Attempt</strong>
-                      <div className="flex flex-wrap gap-2">
-                        <select
-                          value={outreachChannel}
-                          onChange={(e) => setOutreachChannel(e.target.value as "CALL" | "WHATSAPP")}
-                          className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold"
-                        >
-                          <option value="CALL">Phone Call</option>
-                          <option value="WHATSAPP">WhatsApp</option>
-                        </select>
-                        <input
-                          type="text"
-                          value={outreachNote}
-                          onChange={(e) => setOutreachNote(e.target.value)}
-                          placeholder="Note (e.g. Called candidate, promised to submit today)"
-                          className="flex-1 min-w-[180px] rounded-lg border border-line px-2.5 py-1.5 text-xs"
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            if (!outreachNote.trim()) return;
-                            const entry = { id: `out-${Date.now()}`, channel: outreachChannel, note: outreachNote.trim(), at: new Date().toLocaleString() };
-                            const updated = applications.map((a) =>
-                              a.id === activeReviewApp.id ? { ...a, outreachAttempts: [entry, ...(a.outreachAttempts || [])] } : a
-                            );
-                            setApplications(updated);
-                            localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-                            setActiveReviewApp((prev) => prev ? { ...prev, outreachAttempts: [entry, ...(prev.outreachAttempts || [])] } : null);
-                            setOutreachNote("");
-                            showFeedback(`Logged ${outreachChannel} outreach attempt.`);
-                          }}
-                          className="border border-line text-xs font-semibold"
-                        >
-                          Log Attempt
-                        </Button>
-                      </div>
-                      {Array.isArray(activeReviewApp.outreachAttempts) && activeReviewApp.outreachAttempts.length > 0 && (
-                        <ul className="space-y-1 pt-1 list-none p-0 m-0">
-                          {activeReviewApp.outreachAttempts.map((att) => (
-                            <li key={att.id} className="text-[11px] text-ink-muted">
-                              <strong className="text-ink">[{att.channel}]</strong> {att.note} · <span>{att.at}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {(activeReviewApp.stage === "IN_REVIEW" || activeReviewApp.stage === "ON_HOLD") && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-100 pt-3">
-                    {activeReviewApp.stage === "ON_HOLD" && (
-                      <input
-                        type="text"
-                        value={overrideReasonInput}
-                        onChange={(e) => setOverrideReasonInput(e.target.value)}
-                        placeholder="Documented HR override reason (required for audit)..."
-                        className="flex-1 min-w-[220px] rounded-lg border border-line bg-white px-3 py-1.5 text-xs focus:border-brand focus:outline-none"
-                      />
-                    )}
-                    <Button
-                      type="button"
-                      variant="primary"
-                      onClick={() => {
-                        if (activeReviewApp.stage === "ON_HOLD" && overrideReasonInput.trim()) {
-                          const reason = overrideReasonInput.trim();
-                          const updated = applications.map((a) =>
-                            a.id === activeReviewApp.id ? { ...a, overrideReason: reason, overriddenAt: new Date().toISOString() } : a
-                          );
-                          setApplications(updated);
-                          localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-                          setOverrideReasonInput("");
-                        }
-                        void handleStageAdvance("SHORTLISTED", activeReviewApp);
-                      }}
-                      className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold ml-auto"
-                    >
-                      {activeReviewApp.stage === "ON_HOLD" ? "Override Hold & Set to Shortlisted" : "✓ Approve & Set to Shortlisted"}
-                    </Button>
                   </div>
                 )}
               </div>
@@ -3974,7 +3905,27 @@ export function AdminDashboard() {
                   </div>
                 )}
 
-              {/* ROUND 3 COMPLETION: ADD FINAL CTC & PREPARE OFFER DRAFT FOR REVIEW */}
+              {/* ROUND 3 COMPLETION: ONLY VISIBLE AFTER ROUND 3 INTERVIEW HAS ENDED */}
+              {(() => {
+                const isRound3Ended = Boolean(
+                  (activeReviewApp as any).round3Completed ||
+                    activeReviewApp.stage === "OFFER" ||
+                    activeReviewApp.stage === "HIRED" ||
+                    interviews.some(
+                      (i: any) =>
+                        (i.candidateId === activeReviewApp.id ||
+                          i.candidateName?.toLowerCase() === activeReviewApp.candidateName?.toLowerCase() ||
+                          (i.candidateEmail &&
+                            i.candidateEmail.toLowerCase() === activeReviewApp.email?.toLowerCase())) &&
+                        ((i.roundNumber || 1) >= 3 ||
+                          i.roundName.toLowerCase().includes("round 3") ||
+                          i.roundName.toLowerCase().includes("manager") ||
+                          i.roundName.toLowerCase().includes("hr")) &&
+                        i.status === "COMPLETED"
+                    )
+                );
+                if (!isRound3Ended || activeReviewApp.stage === "REJECTED") return null;
+                return (
               <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div>
@@ -4035,7 +3986,29 @@ export function AdminDashboard() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      const reason = "Not selected after Round 3 interview evaluation";
+                      const updatedApps = applications.map((a) =>
+                        a.id === activeReviewApp.id
+                          ? { ...a, stage: "REJECTED" as const, rejectionReason: reason }
+                          : a
+                      );
+                      setApplications(updatedApps);
+                      localStorage.setItem("bh_admin_applications", JSON.stringify(updatedApps));
+                      setActiveReviewApp((prev) =>
+                        prev ? { ...prev, stage: "REJECTED", rejectionReason: reason } : prev
+                      );
+                      showFeedback("Candidate marked as Not Selected (Terminated).");
+                    }}
+                    className="text-rose-600 hover:bg-rose-50 border border-rose-200 text-xs font-semibold"
+                  >
+                    Not Selected (Terminate)
+                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
                     variant="primary"
@@ -4135,10 +4108,13 @@ export function AdminDashboard() {
                       setActiveTab("offers");
                     }}
                   >
-                    Review &amp; Send Offer →
+                    Review &amp; Approve Offer →
                   </Button>
+                  </div>
                 </div>
               </div>
+                );
+              })()}
             </div>
           );
         })()}
@@ -4293,7 +4269,7 @@ export function AdminDashboard() {
                                   </span>
                                 )}
                                 <span className="text-[11px] text-ink-muted">
-                                  Applied {app.submittedAt}
+                                  Applied {formatAppliedTime(app.submittedAt)}
                                 </span>
                               </button>
                             </li>
@@ -4332,7 +4308,7 @@ export function AdminDashboard() {
                         <th className="py-3.5 pr-6 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-line-soft">
+                    <tbody className="divide-y divide-line-soft stagger">
                       {filteredApps.map((app) => (
                         <tr
                           key={app.id}
@@ -4407,7 +4383,7 @@ export function AdminDashboard() {
                             </div>
                           </td>
                           <td className="py-3.5 px-4 text-ink-muted whitespace-nowrap">
-                            {app.submittedAt}
+                            {formatAppliedTime(app.submittedAt)}
                           </td>
                           <td className="py-3.5 pr-6 text-right" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1.5">
@@ -4496,15 +4472,11 @@ export function AdminDashboard() {
                           <th className="py-3.5 pl-6 pr-4">Job</th>
                           <th className="py-3.5 px-4">Status</th>
                           <th className="py-3.5 px-4 text-right">Applicants</th>
-                          <th className="py-3.5 px-4 text-right">In Flow</th>
                           <th className="py-3.5 pr-6 text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-line-soft">
+                      <tbody className="divide-y divide-line-soft stagger">
                         {filteredJobs.map((j) => {
-                          const inFlowCount = applications.filter(
-                            (a) => a.jobTitle === j.title && !["REJECTED", "HIRED", "WITHDRAWN"].includes(a.stage)
-                          ).length;
                           const isOpen = String(j.status || "").toUpperCase() === "OPEN";
   return (
                             <tr
@@ -4538,9 +4510,6 @@ export function AdminDashboard() {
                               </td>
                               <td className="py-4 px-4 text-right font-semibold text-ink tabular-nums">
                                 {j.applicantCount}
-                              </td>
-                              <td className="py-4 px-4 text-right font-semibold text-ink tabular-nums">
-                                {inFlowCount}
                               </td>
                               <td className="py-4 pr-6 text-right" onClick={(e) => e.stopPropagation()}>
                                 <div className="flex items-center justify-end gap-2">
@@ -4878,7 +4847,7 @@ export function AdminDashboard() {
                           <th className="py-3.5 pr-6 text-right">Details</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-line-soft">
+                      <tbody className="divide-y divide-line-soft stagger">
                         {assessmentSessions
                           .filter((s) => assessmentFilterMode === "ALL" || s.mode === assessmentFilterMode)
                           .filter(
@@ -4958,7 +4927,7 @@ export function AdminDashboard() {
                       <th className="py-3.5 pr-6 text-right">Invite Link</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-line-soft">
+                  <tbody className="divide-y divide-line-soft stagger">
                     {assessmentSessions.map((session) => (
                       <tr key={session.id} className="hover:bg-canvas/40 transition-colors">
                         <td className="py-3.5 pl-6 pr-4 font-bold text-ink">
@@ -5295,6 +5264,8 @@ export function AdminDashboard() {
         )}
           </>
         ))}
+          </div>
+        )}
 
       {/* MODAL: View Candidate Resume */}
       <AdminSubPage

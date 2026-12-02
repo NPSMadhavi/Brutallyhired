@@ -628,16 +628,38 @@ export function InterviewsModule({
                     int.roundName.toLowerCase().includes("manager") ||
                     int.roundName.toLowerCase().includes("hr")) &&
                     isCompleted && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCtcInput("1800000");
-                          setCtcModalInterview(int);
-                        }}
-                        className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-xs"
-                      >
-                        Set CTC &amp; Generate Offer
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const reason = "Not selected after Round 3 interview evaluation";
+                            const updatedApps = applications.map((a) =>
+                              a.id === int.candidateId ||
+                              a.candidateName === int.candidateName ||
+                              (int.candidateEmail && a.email === int.candidateEmail)
+                                ? { ...a, stage: "REJECTED", rejectionReason: reason }
+                                : a
+                            );
+                            onUpdateApplications?.(updatedApps);
+                            localStorage.setItem("bh_admin_applications", JSON.stringify(updatedApps));
+                            setNotice(`Marked ${int.candidateName} as Not Selected (Terminated).`);
+                            setTimeout(() => setNotice(""), 3500);
+                          }}
+                          className="rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold px-3 py-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          Not Selected (Terminate)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCtcInput("1800000");
+                            setCtcModalInterview(int);
+                          }}
+                          className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+                        >
+                          Set CTC &amp; Generate Offer
+                        </button>
+                      </>
                     )}
                 </div>
               </Card>

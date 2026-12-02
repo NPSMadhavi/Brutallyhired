@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import { useTranslation } from "react-i18next";
-import { Link, NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useLogout, useMe, useNotifications, useOverview, useProfile } from "@/api/hooks";
 import { Bell, Lock, LogOut, Shield } from "@/components/ui/icons";
@@ -54,6 +54,7 @@ export function PortalLayout() {
   const { t } = useTranslation();
   const me = useMe();
   const navigate = useNavigate();
+  const location = useLocation();
   const logout = useLogout();
   const appMatch = useMatch("/:tenant/applications/:appId/*");
   const appId = appMatch?.params.appId && appMatch.params.appId !== "" ? appMatch.params.appId : null;
@@ -146,7 +147,9 @@ export function PortalLayout() {
         </div>
       </header>
       <main className="page flex flex-1 flex-col gap-6 py-10">
-        <Outlet />
+        <div key={location.pathname} className="rise flex flex-col gap-6">
+          <Outlet />
+        </div>
       </main>
       <Footer />
     </div>
