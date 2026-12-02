@@ -532,7 +532,7 @@ export function RecruitmentWorkflowModule({
                       <div>
                         <h4 className="font-bold text-sm text-ink">HR Round 1 Decision & Auto-Generate Round 2 AI Project</h4>
                         <p className="text-xs text-ink-muted">
-                          Approving Round 1 automatically invokes local Qwen AI ({`qwen3.5:9b`}) using the Job Description & Candidate Resume to build a personalized Round 2 technical project.
+                          Approving Round 1 automatically generates a personalized Round 2 technical project using the Job Description &amp; Candidate Resume.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -602,7 +602,7 @@ export function RecruitmentWorkflowModule({
                           )
                         }
                       >
-                        <Sparkle size={14} /> Generate Personalized Round 2 Project with Qwen AI
+                        <Sparkle size={14} /> Generate Personalized Round 2 Project
                       </Button>
                     </div>
                   ) : (
@@ -726,7 +726,7 @@ export function RecruitmentWorkflowModule({
                               <h3 className="font-bold text-base text-ink flex items-center gap-2">
                                 <Sparkle size={16} className="text-purple-700" /> AI Technical Evaluation Report
                               </h3>
-                              <p className="text-xs text-ink-muted">Model: {r2Proj.aiReport.evaluatedModel} · Confidence: {Math.round((r2Proj.aiReport.confidence || 0.85) * 100)}%</p>
+                              <p className="text-xs text-ink-muted">Confidence: {Math.round((r2Proj.aiReport.confidence || 0.85) * 100)}%</p>
                             </div>
                             <div className="flex items-center gap-3">
                               <span className="rounded-xl bg-white border border-purple-200 px-3 py-1.5 text-sm font-bold text-purple-900">

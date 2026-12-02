@@ -12,10 +12,15 @@
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;
+    font-size: clamp(14px, 0.25vw + 13px, 16px);
+    max-width: 100%;
+    overflow-x: hidden;
   }
 
   body {
     @apply font-sans text-ink;
+    max-width: 100%;
+    overflow-x: hidden;
   }
 
   h1,

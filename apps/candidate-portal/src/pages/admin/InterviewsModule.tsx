@@ -582,9 +582,28 @@ export function InterviewsModule({
                     </button>
                   )}
 
+                  {(() => {
+                    const startIso = (int as any).scheduledStartIso as string | undefined;
+                    const sDate = (int as any).scheduledDate as string | undefined;
+                    const sTime = (int as any).startTime as string | undefined;
+                    const parsedStart = startIso
+                      ? new Date(startIso)
+                      : sDate && sTime
+                        ? new Date(`${sDate}T${sTime}:00`)
+                        : int.scheduledAt
+                          ? new Date(int.scheduledAt)
+                          : null;
+                    const hasValidStart = parsedStart && !Number.isNaN(parsedStart.getTime());
+                    const minsUntilStart = hasValidStart
+                      ? Math.ceil((parsedStart.getTime() - Date.now()) / 60000)
+                      : 0;
+                    const canJoinNow = isInProgress || !hasValidStart || minsUntilStart <= 5;
+                    return (
                   <button
                     type="button"
+                    disabled={!canJoinNow}
                     onClick={() => {
+                      if (!canJoinNow) return;
                       if (lobbyMatch) {
                         handleAdmitFromNotif(lobbyMatch);
                       } else if (!isInProgress && !isCompleted) {
@@ -616,12 +635,28 @@ export function InterviewsModule({
                         )
                       );
                     }}
-                    className="rounded-lg bg-brand hover:opacity-90 text-white text-[11px] font-bold px-3.5 py-1.5 transition-all inline-flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap"
-                    title={`Admit & Join Call as ${activeInterviewer.name}`}
+                    className={`rounded-lg text-[11px] font-bold px-3.5 py-1.5 transition-all inline-flex items-center gap-1.5 shadow-xs whitespace-nowrap ${
+                      canJoinNow
+                        ? "bg-brand hover:opacity-90 text-white cursor-pointer"
+                        : "bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed"
+                    }`}
+                    title={
+                      canJoinNow
+                        ? `Admit & Join Call as ${activeInterviewer.name}`
+                        : `Join opens 5 mins before scheduled time (${minsUntilStart}m remaining)`
+                    }
                   >
                     <Video size={12} />
-                    <span>{isInProgress ? "Join Call" : "Admit & Join"}</span>
+                    <span>
+                      {!canJoinNow
+                        ? `Opens 5m before (${minsUntilStart}m)`
+                        : isInProgress
+                          ? "Join Call"
+                          : "Admit & Join"}
+                    </span>
                   </button>
+                    );
+                  })()}
 
                   {((int.roundNumber || 1) >= 3 ||
                     int.roundName.toLowerCase().includes("round 3") ||
@@ -905,7 +940,7 @@ export function InterviewsModule({
         const totalDeductionsAnnual = employeePfAnnual + professionalTaxAnnual + estimatedTdsAnnual;
         const netAnnual = Math.max(0, grossAnnual - totalDeductionsAnnual);
         const netMonthly = Math.round(netAnnual / 12);
-        const fmt = (n: number) => n.toLocaleString("en-IN");
+        const fmt = (n: number) => n.toLocaleString("en-SG");
 
         return (
           <div className="space-y-6">
@@ -922,49 +957,49 @@ export function InterviewsModule({
                   Set Final CTC — {ctcModalInterview.candidateName}
                 </h1>
                 <p className="text-xs text-ink-muted">
-                  {ctcModalInterview.jobTitle} • Automatically calculates Gross/Net &amp; creates Offer Letter for HR approval
+                  {ctcModalInterview.jobTitle} • Automatically calculates SGD Gross/Net &amp; creates Offer Letter for HR approval
                 </p>
               </div>
             </div>
             <Card className="max-w-2xl p-6 border-line">
             <div className="space-y-4">
-              <Field label="Annual CTC (INR ₹)">
+              <Field label="Annual CTC (SGD S$)">
                 <Input
                   type="text"
                   value={ctcInput}
                   onChange={(e) => setCtcInput(e.target.value)}
-                  placeholder="e.g. 1800000"
+                  placeholder="e.g. 120000"
                 />
               </Field>
 
               <div className="rounded-xl border border-line bg-canvas/50 p-4 space-y-2 text-xs">
                 <div className="flex justify-between font-bold text-ink border-b border-line pb-1.5">
                   <span>Salary Component</span>
-                  <span>Annual (₹)</span>
+                  <span>Annual (SGD S$)</span>
                 </div>
                 <div className="flex justify-between text-ink-2">
-                  <span>Basic Salary (40%)</span>
-                  <span className="tabular-nums font-semibold">₹ {fmt(basicAnnual)}</span>
+                  <span>Base Salary (40%)</span>
+                  <span className="tabular-nums font-semibold">S$ {fmt(basicAnnual)}</span>
                 </div>
                 <div className="flex justify-between text-ink-2">
-                  <span>House Rent Allowance (HRA 20%)</span>
-                  <span className="tabular-nums font-semibold">₹ {fmt(hraAnnual)}</span>
+                  <span>Housing / Transport Allowance (20%)</span>
+                  <span className="tabular-nums font-semibold">S$ {fmt(hraAnnual)}</span>
                 </div>
                 <div className="flex justify-between text-ink-2">
                   <span>Special Allowance</span>
-                  <span className="tabular-nums font-semibold">₹ {fmt(specialAllowanceAnnual)}</span>
+                  <span className="tabular-nums font-semibold">S$ {fmt(specialAllowanceAnnual)}</span>
                 </div>
                 <div className="flex justify-between font-bold text-ink border-t border-line pt-1.5">
                   <span>Gross Annual Salary</span>
-                  <span className="tabular-nums">₹ {fmt(grossAnnual)}</span>
+                  <span className="tabular-nums">S$ {fmt(grossAnnual)}</span>
                 </div>
                 <div className="flex justify-between text-rose-700">
-                  <span>Employee PF + Prof. Tax + Est. TDS</span>
-                  <span className="tabular-nums">- ₹ {fmt(totalDeductionsAnnual)}</span>
+                  <span>Est. Employee CPF &amp; Statutory Deductions</span>
+                  <span className="tabular-nums">- S$ {fmt(totalDeductionsAnnual)}</span>
                 </div>
                 <div className="flex justify-between text-emerald-800 font-extrabold text-sm border-t border-line pt-2">
-                  <span>Net Annual Take-Home (Monthly: ₹ {fmt(netMonthly)})</span>
-                  <span className="tabular-nums">₹ {fmt(netAnnual)}</span>
+                  <span>Net Annual Take-Home (Monthly: S$ {fmt(netMonthly)})</span>
+                  <span className="tabular-nums">S$ {fmt(netAnnual)}</span>
                 </div>
               </div>
 

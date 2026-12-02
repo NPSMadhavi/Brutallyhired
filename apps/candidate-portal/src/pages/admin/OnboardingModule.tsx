@@ -139,7 +139,7 @@ export function OnboardingModule({
         email: o.candidateEmail,
         jobTitle: o.jobTitle || "Role",
         department: o.department || "Technology",
-        annualCtc: o.annualCtc ? `₹ ${o.annualCtc}` : "—",
+        annualCtc: o.annualCtc ? `S$ ${o.annualCtc}` : "—",
         joiningDate: o.joiningDate || "—",
         workLocation: o.workLocation || "—",
         referenceNo: o.referenceNo || "—",

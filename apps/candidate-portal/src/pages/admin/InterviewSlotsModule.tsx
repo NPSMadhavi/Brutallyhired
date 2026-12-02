@@ -462,6 +462,17 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
   const [joiningSlot, setJoiningSlot] = useState<InterviewSlotItem | null>(null);
 
   const openInterviewRoomInNewTab = (slot: InterviewSlotItem) => {
+    if (slot.date && slot.startTime) {
+      const slotStart = new Date(`${slot.date}T${slot.startTime}:00`);
+      if (!Number.isNaN(slotStart.getTime())) {
+        const minsUntil = Math.ceil((slotStart.getTime() - Date.now()) / 60000);
+        if (minsUntil > 5) {
+          setNotice(`Interview room opens 5 minutes before scheduled time (${minsUntil}m remaining).`);
+          setTimeout(() => setNotice(""), 3500);
+          return;
+        }
+      }
+    }
     const params = new URLSearchParams({
       tenant: tenant.slug,
       roomName: `bh-slot-${slot.id}`,
@@ -1205,8 +1216,8 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
         return (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Left: Admin Global Time-Window Slot Configurator */}
-            <Card className="lg:col-span-4 p-5 flex flex-col justify-between space-y-4">
-              <div className="space-y-3.5">
+            <Card className="lg:col-span-4 self-start p-4 space-y-3">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-bold text-ink">Set Interview Timings</h2>
                   <span className="rounded-full bg-[#E2F5EF] px-2.5 py-0.5 text-[10px] font-bold text-brand">
@@ -1214,7 +1225,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-ink-muted block">From Date</label>
                     <input
@@ -1224,7 +1235,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                         setFromDate(e.target.value);
                         setSelectedDate(e.target.value);
                       }}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
+                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
                     />
                   </div>
                   <div className="space-y-1">
@@ -1233,19 +1244,19 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                       type="date"
                       value={toDate}
                       onChange={(e) => setToDate(e.target.value)}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
+                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-ink-muted block">Start Time</label>
                     <input
                       type="time"
                       value={genStartTime}
                       onChange={(e) => setGenStartTime(e.target.value)}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
+                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
                     />
                   </div>
                   <div className="space-y-1">
@@ -1254,18 +1265,18 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                       type="time"
                       value={genEndTime}
                       onChange={(e) => setGenEndTime(e.target.value)}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
+                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-ink-muted block">Slot Duration</label>
                     <select
                       value={genIntervalMinutes}
                       onChange={(e) => setGenIntervalMinutes(Number(e.target.value))}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-semibold text-ink focus:border-brand focus:outline-none cursor-pointer"
+                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none cursor-pointer"
                     >
                       <option value={30}>30 mins</option>
                       <option value={45}>45 mins</option>
@@ -1277,7 +1288,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                     <select
                       value={genBreakMinutes}
                       onChange={(e) => setGenBreakMinutes(Number(e.target.value))}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-semibold text-ink focus:border-brand focus:outline-none cursor-pointer"
+                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none cursor-pointer"
                     >
                       <option value={0}>No gap</option>
                       <option value={10}>10 mins</option>
@@ -1287,21 +1298,23 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                   </div>
                 </div>
 
-                <div className="space-y-2 pt-1">
+                <div className="space-y-1.5 pt-0.5">
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       const start = new Date(`${fromDate}T00:00:00`);
                       const end = new Date(`${toDate}T00:00:00`);
                       if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
-                        void handleGenerateSlotsByInterval();
+                        await handleGenerateSlotsByInterval();
                         return;
                       }
                       const [startH = 10, startM = 0] = genStartTime.split(":").map(Number);
                       const [endH = 17, endM = 0] = genEndTime.split(":").map(Number);
-                      const startTotal = startH * 60 + startM;
-                      const endTotal = endH * 60 + endM;
-                      if (endTotal <= startTotal) return;
+                      if (endH * 60 + endM <= startH * 60 + startM) {
+                        setNotice("End time must be later than start time!");
+                        setTimeout(() => setNotice(""), 3000);
+                        return;
+                      }
 
                       const rangeDates: string[] = [];
                       const cur = new Date(start);
@@ -1310,50 +1323,14 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                         cur.setDate(cur.getDate() + 1);
                       }
 
-                      const created: InterviewSlotItem[] = [];
-                      for (const dIso of rangeDates) {
-                        let t = startTotal;
-                        while (t + genIntervalMinutes <= endTotal) {
-                          const sH = Math.floor(t / 60);
-                          const sM = t % 60;
-                          const eTotal = t + genIntervalMinutes;
-                          const eH = Math.floor(eTotal / 60);
-                          const eM = eTotal % 60;
-                          const startStr = `${pad(sH)}:${pad(sM)}`;
-                          const endStr = `${pad(eH)}:${pad(eM)}`;
-                          const exists = slots.some(
-                            (s) => s.date === dIso && s.startTime === startStr
-                          );
-                          if (!exists) {
-                            created.push({
-                              id: `slot-${dIso}-${startStr}-${Math.random().toString(36).slice(2, 7)}`,
-                              jobId: selectedJob.id,
-                              jobTitle: selectedJob.title,
-                              roundNumber: 0,
-                              roundName: "All Rounds (Shared Pool)",
-                              date: dIso,
-                              startTime: startStr,
-                              endTime: endStr,
-                              durationMinutes: genIntervalMinutes,
-                              interviewerName: activeInterviewer.name,
-                              interviewerEmail: activeInterviewer.email,
-                              conductedByName: activeInterviewer.name,
-                              conductedByEmail: activeInterviewer.email,
-                              mode: genMode,
-                              status: "AVAILABLE",
-                              createdAt: new Date().toISOString(),
-                            });
-                          }
-                          t = eTotal + genBreakMinutes;
-                        }
-                      }
-
-                      if (created.length > 0) {
-                        const next = [...created, ...slots];
-                        setSlots(next);
-                        localStorage.setItem("bh_interview_slots", JSON.stringify(next));
-                      }
-                      setNotice(`Applied ${genStartTime}–${genEndTime} across ${rangeDates.length} day(s) (${created.length} new slots).`);
+                      const rangeSet = new Set(rangeDates);
+                      // Preserve BOOKED/COMPLETED slots and slots outside the target date range; replace AVAILABLE slots on target dates
+                      const kept = slots.filter(
+                        (s) => !rangeSet.has(s.date) || s.status === "BOOKED" || s.status === "COMPLETED"
+                      );
+                      const created = rangeDates.flatMap((dIso) => buildSlotsForDate(dIso, kept));
+                      await syncSlots([...kept, ...created]);
+                      setNotice(`Applied ${genStartTime}–${genEndTime} across ${rangeDates.length} day(s) (${created.length} slots).`);
                       setTimeout(() => setNotice(""), 4000);
                     }}
                     className="w-full rounded-xl bg-brand hover:opacity-90 text-white px-3 py-2 text-xs font-bold shadow-xs transition-all cursor-pointer"
@@ -1370,12 +1347,12 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                 </div>
               </div>
 
-              <div className="border-t border-line pt-3 space-y-1.5 text-[11px] text-ink-muted">
-                <div className="flex items-center gap-2">
+              <div className="border-t border-line pt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-muted">
+                <div className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-full bg-brand" />
                   <span>Booked interview</span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded border border-dashed border-indigo-400 bg-indigo-50" />
                   <span>Open slot (candidate selectable)</span>
                 </div>
@@ -1456,8 +1433,18 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                             {hrLabel}
                           </div>
                           {weekDays.map((wd) => {
-                            const cellSlots = currentSlots.filter(
+                            const rawCellSlots = currentSlots.filter(
                               (s) => s.date === wd.iso && s.startTime.startsWith(hrPrefix)
+                            );
+                            const dedupMap = new Map<string, InterviewSlotItem>();
+                            for (const s of rawCellSlots) {
+                              const prev = dedupMap.get(s.startTime);
+                              if (!prev || (prev.status === "AVAILABLE" && s.status !== "AVAILABLE")) {
+                                dedupMap.set(s.startTime, s);
+                              }
+                            }
+                            const cellSlots = Array.from(dedupMap.values()).sort((a, b) =>
+                              a.startTime.localeCompare(b.startTime)
                             );
                             return (
                               <div
@@ -1702,475 +1689,6 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
           </div>
       </div>
 
-      {/* ── 4. BOTTOM SECTION: CONFIGURED SLOTS (DATE-WISE COLLAPSIBLE ACCORDION) ── */}
-      <div className="space-y-4 pt-2">
-        {/* Header with Filter Pills & Expand/Collapse All */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b border-line pb-3">
-          <div className="flex items-center gap-2">
-            <h3 className="font-bold text-sm text-ink font-display">
-              All Interview Slots (Unified View)
-            </h3>
-            <span className="text-xs text-ink-muted">• Showing all rounds & candidates</span>
-          </div>
-
-          <div className="flex items-center gap-3 flex-wrap">
-            {/* Filter Tabs: All Slots, Available, Booked, Overdue, Completed, Selected Date */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {(
-                [
-                  { id: "ALL", label: `All Slots (${totalRoundStats.total})` },
-                  { id: "AVAILABLE", label: `Open (${totalRoundStats.available})` },
-                  { id: "BOOKED", label: `Booked (${totalRoundStats.booked})` },
-                  { id: "OVERDUE", label: `Overdue (${totalRoundStats.overdue})` },
-                  { id: "COMPLETED", label: `Completed (${totalRoundStats.completed})` },
-                  { id: "SELECTED_DATE", label: `Selected Date (${totalRoundStats.onSelectedDate})` },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setSlotFilter(tab.id);
-                    setDatePage(1);
-                  }}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    slotFilter === tab.id
-                      ? "bg-indigo-600 text-white shadow-xs"
-                      : "bg-canvas text-ink-muted hover:text-ink hover:bg-line border border-line"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Quick Accordion Toggles */}
-            {sortedDates.length > 0 && (
-              <div className="hidden sm:flex items-center gap-1 border-l border-line pl-3">
-                <button
-                  type="button"
-                  onClick={handleExpandAll}
-                  className="px-2.5 py-1 text-[11px] font-bold text-ink-muted hover:text-indigo-600 hover:bg-canvas rounded-lg transition-colors cursor-pointer"
-                  title="Expand All Dates"
-                >
-                  Expand All
-                </button>
-                <span className="text-line text-xs">|</span>
-                <button
-                  type="button"
-                  onClick={handleCollapseAll}
-                  className="px-2.5 py-1 text-[11px] font-bold text-ink-muted hover:text-indigo-600 hover:bg-canvas rounded-lg transition-colors cursor-pointer"
-                  title="Collapse All Dates"
-                >
-                  Collapse All
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Date-wise Accordion Container */}
-        {sortedDates.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-line bg-white p-12 text-center text-xs text-ink-muted">
-            No interview slots found matching filter: <strong>{slotFilter}</strong>.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {paginatedDates.map((d) => {
-              const dSlots = groupedSlotsByDate[d] || [];
-              const dTotal = dSlots.length;
-              const dAvailable = dSlots.filter((s) => s.status === "AVAILABLE" && !isSlotElapsed(s)).length;
-              const dBooked = dSlots.filter((s) => s.status === "BOOKED").length;
-              const dCompleted = dSlots.filter((s) => s.status === "COMPLETED").length;
-              const isExpanded = isDateExpanded(d);
-
-              return (
-                <div
-                  key={d}
-                  className={`rounded-2xl border bg-white shadow-xs overflow-hidden transition-all ${
-                    isExpanded
-                      ? "border-indigo-300 ring-2 ring-indigo-500/10"
-                      : "border-line hover:border-line-2"
-                  }`}
-                >
-                  {/* Collapsible Date Header */}
-                  <button
-                    type="button"
-                    onClick={() => handleToggleDate(d)}
-                    className={`w-full flex flex-col md:flex-row md:items-center md:justify-between p-3.5 sm:p-4 text-left transition-colors cursor-pointer gap-3 select-none ${
-                      isExpanded
-                        ? "bg-indigo-50/40 border-b border-indigo-100"
-                        : "hover:bg-canvas/40"
-                    }`}
-                  >
-                    {/* Left: Calendar Icon + Date + Badges */}
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
-                          isExpanded
-                            ? "border-indigo-300 bg-indigo-600 text-white shadow-xs"
-                            : "border-line bg-canvas text-ink-muted"
-                        }`}
-                      >
-                        <Calendar size={16} />
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-sm text-ink font-display">
-                            {formatSelectedDateHuman(d)}
-                          </span>
-                          <span className="text-xs text-ink-muted font-mono">({d})</span>
-                        </div>
-                        <p className="text-[11px] text-ink-muted mt-0.5">
-                          {dTotal === 1 ? "1 interview slot configured" : `${dTotal} interview slots configured`}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Right: Summary Status Counters + Expand/Collapse Chevron */}
-                    <div className="flex items-center gap-2 flex-wrap shrink-0">
-                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                        Total: {dTotal}
-                      </span>
-
-                      <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full text-[11px] border border-emerald-200">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                        Open: {dAvailable}
-                      </span>
-
-                      <span className="inline-flex items-center gap-1 font-bold text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-full text-[11px] border border-purple-200">
-                        <span className="h-1.5 w-1.5 rounded-full bg-purple-600" />
-                        Booked: {dBooked}
-                      </span>
-
-                      <span className="inline-flex items-center gap-1 font-bold text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full text-[11px] border border-slate-200">
-                        <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
-                        Completed: {dCompleted}
-                      </span>
-
-                      <div
-                        className={`ml-1 flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
-                          isExpanded
-                            ? "bg-indigo-100 text-indigo-700"
-                            : "bg-canvas text-ink-muted"
-                        }`}
-                      >
-                        <ChevronRight
-                          size={16}
-                          className={`transition-transform duration-200 ${
-                            isExpanded ? "transform rotate-90 text-indigo-700" : ""
-                          }`}
-                        />
-                      </div>
-                    </div>
-                  </button>
-
-                  {/* Accordion Body: Compact Interview Slots Table */}
-                  {isExpanded && (
-                    <div className="bg-white">
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs">
-                          <thead>
-                            <tr className="border-b border-line/60 bg-canvas/30 text-[11px] font-bold text-ink-muted">
-                              <th className="py-2.5 px-4 whitespace-nowrap">Time Window</th>
-                              <th className="py-2.5 px-3 whitespace-nowrap">Conducted By</th>
-                              <th className="py-2.5 px-3 whitespace-nowrap">Round & Mode</th>
-                              <th className="py-2.5 px-3">Candidate Assignment</th>
-                              <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
-                              <th className="py-2.5 px-4 text-right whitespace-nowrap">Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-line/40">
-                            {dSlots.map((slot) => {
-                              const isBooked = slot.status === "BOOKED";
-                              const completed = isSlotCompleted(slot);
-                              const elapsed = isSlotElapsed(slot);
-
-                              return (
-                                <tr
-                                  key={slot.id}
-                                  className={`transition-colors ${
-                                    isBooked ? "bg-purple-50/40 hover:bg-purple-50/70" : "hover:bg-canvas/50"
-                                  }`}
-                                >
-                                  {/* Time Window */}
-                                  <td className="py-3 px-4 whitespace-nowrap">
-                                    <div className="flex items-center gap-2">
-                                      <Clock size={14} className="text-indigo-500 shrink-0" />
-                                      <span className="font-bold text-ink">
-                                        {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
-                                      </span>
-                                      <span className="text-[11px] text-ink-muted font-normal">
-                                        ({slot.durationMinutes}m)
-                                      </span>
-                                    </div>
-                                  </td>
-
-                                  {/* Conducted By / Interviewer Host */}
-                                  <td className="py-3 px-3 whitespace-nowrap">
-                                    <div className="flex items-center gap-1.5 text-ink">
-                                      <User size={13} className="text-ink-muted shrink-0" />
-                                      <span className="font-semibold">
-                                        {slot.conductedByName || slot.interviewerName}
-                                      </span>
-                                    </div>
-                                    {(slot.conductedByEmail || slot.interviewerEmail) && (
-                                      <div className="text-[10px] text-ink-muted pl-5">
-                                        {slot.conductedByEmail || slot.interviewerEmail}
-                                      </div>
-                                    )}
-                                  </td>
-
-                                  {/* Round & Meeting Mode */}
-                                  <td className="py-3 px-3 whitespace-nowrap">
-                                    <div className="flex flex-col gap-0.5">
-                                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700">
-                                        {slot.roundNumber === 0 ? "All Rounds" : `Round ${slot.roundNumber}`} • {slot.jobTitle}
-                                      </span>
-                                      <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
-                                        {slot.mode === "OFFLINE" ? (
-                                          <Users size={13} className="text-amber-600 shrink-0" />
-                                        ) : (
-                                          <Video size={13} className="text-indigo-500 shrink-0" />
-                                        )}
-                                        <span className="font-medium">{getMeetingModeLabel(slot.mode)}</span>
-                                      </span>
-                                    </div>
-                                  </td>
-
-                                  {/* Candidate Details or Quick Booking */}
-                                  <td className="py-3 px-3 min-w-[220px]">
-                                    {isBooked ? (
-                                      <div className="flex flex-col text-xs">
-                                        <span className="font-bold text-ink">{slot.bookedCandidateName}</span>
-                                        <span className="text-[11px] text-ink-muted truncate max-w-[220px]">
-                                          {slot.bookedCandidateEmail}
-                                        </span>
-                                      </div>
-                                    ) : elapsed ? (
-                                      <span className="text-[11px] text-slate-400 italic">Slot time has elapsed</span>
-                                    ) : (
-                                      <select
-                                        onChange={(e) => {
-                                          if (e.target.value) handleAssignCandidateToSlot(slot.id, e.target.value);
-                                        }}
-                                        defaultValue=""
-                                        className="rounded-lg border border-line bg-canvas/40 px-2.5 py-1 text-xs font-semibold text-ink focus:border-indigo-500 focus:outline-none cursor-pointer w-full max-w-[210px]"
-                                      >
-                                        <option value="" disabled>
-                                          -- Book Candidate --
-                                        </option>
-                                        {applications.map((app) => (
-                                          <option key={app.id} value={app.id}>
-                                            {app.candidateName || "Candidate"} ({app.jobTitle})
-                                          </option>
-                                        ))}
-                                      </select>
-                                    )}
-                                  </td>
-
-                                  {/* Status Badge */}
-                                  <td className="py-3 px-3 whitespace-nowrap">
-                                    {completed ? (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">
-                                        <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
-                                        Completed
-                                      </span>
-                                    ) : isBooked ? (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700">
-                                        <span className="h-1.5 w-1.5 rounded-full bg-purple-600" />
-                                        Booked
-                                      </span>
-                                    ) : elapsed ? (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
-                                        <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-                                        Expired
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
-                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                        Available
-                                      </span>
-                                    )}
-                                  </td>
-
-                                  {/* Actions */}
-                                  <td className="py-3 px-4 text-right whitespace-nowrap">
-                                    <div className="flex items-center justify-end gap-1.5">
-                                      {/* Copy Link */}
-                                      <button
-                                        type="button"
-                                        onClick={() => handleCopyMeetingLink(slot)}
-                                        className="p-1.5 rounded-lg border border-line hover:bg-canvas text-ink-muted hover:text-indigo-600 transition-colors cursor-pointer"
-                                        title="Copy Meeting Link"
-                                      >
-                                        <Copy size={13} />
-                                      </button>
-
-                                      {/* Join Room (in-app Admin LiveKit Room) */}
-                                      {slot.mode !== "OFFLINE" ? (
-                                        <button
-                                          type="button"
-                                          onClick={() => openInterviewRoomInNewTab(slot)}
-                                          className="inline-flex items-center gap-1 text-[11px] font-bold text-white bg-emerald-600 px-2.5 py-1 rounded-lg hover:bg-emerald-700 transition-colors cursor-pointer shadow-xs"
-                                          title={`Join & Conduct Interview as ${activeInterviewer.name}`}
-                                        >
-                                          <Video size={12} />
-                                          <span>{isBooked ? "Join Interview" : "Open Room"}</span>
-                                        </button>
-                                      ) : (
-                                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 px-2 py-1 rounded-lg border border-amber-200">
-                                          <Users size={12} />
-                                          <span>HQ</span>
-                                        </span>
-                                      )}
-
-                                      {/* Reschedule (for booked) */}
-                                      {isBooked && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOpenReschedule(slot)}
-                                          className="p-1.5 rounded-lg border border-indigo-200 text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
-                                          title="Reschedule Interview"
-                                        >
-                                          <CalendarSync size={13} />
-                                        </button>
-                                      )}
-
-                                      {/* Mark Completed (for booked and not completed) */}
-                                      {isBooked && !completed && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOpenComplete(slot)}
-                                          className="p-1.5 rounded-lg border border-emerald-200 text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
-                                          title="Confirm Interview Completion"
-                                        >
-                                          <Check size={13} />
-                                        </button>
-                                      )}
-
-                                      {/* 3-dots Menu for Delete, Cancel, View */}
-                                      <div className="relative">
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setActiveMenuSlotId(activeMenuSlotId === slot.id ? null : slot.id);
-                                          }}
-                                          className="p-1.5 rounded-lg border border-line hover:bg-canvas text-ink-muted hover:text-ink transition-colors cursor-pointer"
-                                          title="More Actions"
-                                        >
-                                          <MoreVertical size={13} />
-                                        </button>
-
-                                        {activeMenuSlotId === slot.id && (
-                                          <div
-                                            onClick={(e) => e.stopPropagation()}
-                                            className="absolute right-0 top-8 z-30 w-44 rounded-xl border border-line bg-white p-1 shadow-lg animate-in fade-in zoom-in-95 text-left space-y-0.5"
-                                          >
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setActiveMenuSlotId(null);
-                                                setViewingSlot(slot);
-                                              }}
-                                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-ink-muted hover:text-ink hover:bg-canvas transition-colors cursor-pointer"
-                                            >
-                                              <Eye size={13} />
-                                              <span>View Details</span>
-                                            </button>
-
-                                            {isBooked && (
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setActiveMenuSlotId(null);
-                                                  handleOpenCancel(slot);
-                                                }}
-                                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer"
-                                              >
-                                                <X size={13} />
-                                                <span>Cancel Interview</span>
-                                              </button>
-                                            )}
-
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setActiveMenuSlotId(null);
-                                                setDeletingSlot(slot);
-                                              }}
-                                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                                            >
-                                              <Trash size={13} />
-                                              <span>Delete Slot</span>
-                                            </button>
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Date-wise Pagination Controls */}
-        {totalDatePages > 1 && (
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-line text-xs">
-            <span className="text-ink-muted">
-              Showing dates <strong>{(datePage - 1) * DATES_PER_PAGE + 1}</strong> to{" "}
-              <strong>{Math.min(sortedDates.length, datePage * DATES_PER_PAGE)}</strong> of{" "}
-              <strong>{sortedDates.length}</strong> scheduled dates
-            </span>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={datePage === 1}
-                onClick={() => setDatePage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded-xl border border-line bg-white font-bold text-ink hover:bg-canvas disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-              >
-                Previous
-              </button>
-
-              {Array.from({ length: totalDatePages }, (_, i) => i + 1).map((pg) => (
-                <button
-                  key={pg}
-                  type="button"
-                  onClick={() => setDatePage(pg)}
-                  className={`h-8 w-8 rounded-xl font-bold transition-all cursor-pointer ${
-                    datePage === pg
-                      ? "bg-indigo-600 text-white shadow-xs"
-                      : "border border-line bg-white text-ink hover:bg-canvas"
-                  }`}
-                >
-                  {pg}
-                </button>
-              ))}
-
-              <button
-                type="button"
-                disabled={datePage === totalDatePages}
-                onClick={() => setDatePage((p) => Math.min(totalDatePages, p + 1))}
-                className="px-3 py-1.5 rounded-xl border border-line bg-white font-bold text-ink hover:bg-canvas disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
         </>
       )}
 

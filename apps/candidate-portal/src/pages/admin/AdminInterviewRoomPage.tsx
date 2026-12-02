@@ -2,16 +2,16 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
   LiveKitRoom as Room,
-  PreJoin,
   RoomAudioRenderer,
   VideoTrack,
   isTrackReference,
   useLocalParticipant,
+  useRoomContext,
   useTracks,
   type LocalUserChoices,
 } from "@livekit/components-react";
 import "@livekit/components-styles";
-import { Track } from "livekit-client";
+import { RoomEvent, Track } from "livekit-client";
 import type { JoinTokenDto } from "@verity/shared";
 import { Alert, Check, Monitor, Shield, User, Video, X } from "@/components/ui/icons";
 
@@ -39,6 +39,7 @@ function CustomInterviewerStage({
   completedSaved,
   notes,
   onChangeNotes,
+  onRoomAlert,
 }: {
   candidateName: string;
   interviewerName: string;
@@ -54,8 +55,42 @@ function CustomInterviewerStage({
   completedSaved: boolean;
   notes: string;
   onChangeNotes: (v: string) => void;
+  onRoomAlert?: (item: ProctorAlertItem) => void;
 }) {
   const { localParticipant } = useLocalParticipant();
+  const room = useRoomContext();
+
+  useEffect(() => {
+    if (!room || !onRoomAlert) return;
+    const nowTs = () =>
+      new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const onParticipantConnected = (p: { name?: string; identity?: string }) => {
+      onRoomAlert({
+        id: `pjoin-${Date.now()}`,
+        eventType: "CANDIDATE_JOINED",
+        description: `${p.name || candidateName} joined the live interview call`,
+        severity: "INFO",
+        timestamp: nowTs(),
+        actor: "Candidate",
+      });
+    };
+    const onParticipantDisconnected = (p: { name?: string; identity?: string }) => {
+      onRoomAlert({
+        id: `pleft-${Date.now()}`,
+        eventType: "CANDIDATE_LEFT",
+        description: `${p.name || candidateName} disconnected from the call`,
+        severity: "MEDIUM",
+        timestamp: nowTs(),
+        actor: "Candidate",
+      });
+    };
+    room.on(RoomEvent.ParticipantConnected, onParticipantConnected);
+    room.on(RoomEvent.ParticipantDisconnected, onParticipantDisconnected);
+    return () => {
+      room.off(RoomEvent.ParticipantConnected, onParticipantConnected);
+      room.off(RoomEvent.ParticipantDisconnected, onParticipantDisconnected);
+    };
+  }, [room, candidateName, onRoomAlert]);
 
   useEffect(() => {
     if (!localParticipant) return;
@@ -232,24 +267,54 @@ function CustomInterviewerStage({
             <button
               type="button"
               onClick={onToggleMic}
-              className={`flex-1 rounded-xl border py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              title={micMuted ? "Unmute microphone" : "Mute microphone"}
+              aria-label={micMuted ? "Unmute microphone" : "Mute microphone"}
+              className={`flex-1 flex items-center justify-center rounded-xl border py-2.5 transition-colors cursor-pointer ${
                 micMuted
                   ? "border-rose-300 bg-rose-50 text-rose-700"
                   : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800"
               }`}
             >
-              {micMuted ? "Mic Off" : "Mic On"}
+              {micMuted ? (
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="2" x2="22" y1="2" y2="22" />
+                  <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2" />
+                  <path d="M5 10v2a7 7 0 0 0 12 5" />
+                  <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33" />
+                  <path d="M9 9v3a3 3 0 0 0 5.12 2.12" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
+              ) : (
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
+              )}
             </button>
             <button
               type="button"
               onClick={onToggleCam}
-              className={`flex-1 rounded-xl border py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              title={camOff ? "Turn camera on" : "Turn camera off"}
+              aria-label={camOff ? "Turn camera on" : "Turn camera off"}
+              className={`flex-1 flex items-center justify-center rounded-xl border py-2.5 transition-colors cursor-pointer ${
                 camOff
                   ? "border-rose-300 bg-rose-50 text-rose-700"
                   : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800"
               }`}
             >
-              {camOff ? "Cam Off" : "Cam On"}
+              {camOff ? (
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M10.66 6H14a2 2 0 0 1 2 2v2.34l1 1L22 8v8" />
+                  <path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2l10 10Z" />
+                  <line x1="2" x2="22" y1="2" y2="22" />
+                </svg>
+              ) : (
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5" />
+                  <rect x="2" y="6" width="14" height="12" rx="2" />
+                </svg>
+              )}
             </button>
           </div>
           <input
@@ -303,7 +368,19 @@ export function AdminInterviewRoomPage() {
   const [joining, setJoining] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
   const [camOff, setCamOff] = useState(false);
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(() => {
+    try {
+      return localStorage.getItem(`bh_interview_notes_${roomName}`) || "";
+    } catch {
+      return "";
+    }
+  });
+  const handleNotesChange = (val: string) => {
+    setNotes(val);
+    try {
+      localStorage.setItem(`bh_interview_notes_${roomName}`, val);
+    } catch {}
+  };
   const [completedSaved, setCompletedSaved] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [alerts, setAlerts] = useState<ProctorAlertItem[]>([]);
@@ -329,7 +406,13 @@ export function AdminInterviewRoomPage() {
     if (seenAlertKeys.has(dedupKey)) return;
     seenAlertKeys.add(dedupKey);
     setAuditLogs((prev) => [item, ...prev].slice(0, 40));
-    if (item.severity === "CRITICAL" || item.severity === "HIGH") {
+    if (
+      item.severity === "CRITICAL" ||
+      item.severity === "HIGH" ||
+      item.severity === "MEDIUM" ||
+      item.eventType === "CANDIDATE_JOINED" ||
+      item.eventType === "INTERVIEWER_JOINED"
+    ) {
       setAlerts((prev) => [item, ...prev].slice(0, 5));
     }
   };
@@ -422,7 +505,10 @@ export function AdminInterviewRoomPage() {
     };
   }, [tenantSlug, candidateId]);
 
+  const [leftCall, setLeftCall] = useState(false);
+
   const handleJoin = async (userChoices: LocalUserChoices) => {
+    setLeftCall(false);
     setError(null);
     setJoining(true);
     try {
@@ -456,6 +542,17 @@ export function AdminInterviewRoomPage() {
       setJoining(false);
     }
   };
+
+  useEffect(() => {
+    void handleJoin({
+      username: interviewerName,
+      videoEnabled: true,
+      audioEnabled: true,
+      videoDeviceId: "",
+      audioDeviceId: "",
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantSlug, roomName]);
 
   const handleComplete = () => {
     try {
@@ -517,6 +614,7 @@ export function AdminInterviewRoomPage() {
             <button
               type="button"
               onClick={() => {
+                setLeftCall(true);
                 setChoices(null);
                 setConn(null);
               }}
@@ -535,34 +633,74 @@ export function AdminInterviewRoomPage() {
       )}
 
       {!choices || !conn ? (
-        <div className="flex-1 overflow-y-auto p-6 flex items-center justify-center">
-          <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-8 rounded-2xl border border-slate-200 bg-slate-900 p-4 overflow-hidden [&_input]:bg-slate-800 [&_input]:text-white [&_input]:border-slate-700 [&_button]:text-white">
-              <div data-lk-theme="default">
-                <PreJoin
-                  defaults={{ username: interviewerName, videoEnabled: true, audioEnabled: true }}
-                  joinLabel={joining ? "Connecting..." : "Join Interview"}
-                  onSubmit={handleJoin}
-                />
-              </div>
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E2F5EF] text-[#0F5C46]">
+              <Video size={22} />
             </div>
-
-            <div className="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 space-y-3 shadow-xs">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                <Shield size={15} className="text-[#0F5C46]" />
-                <span>Session Details</span>
+            {leftCall ? (
+              <>
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold text-slate-900">Left Interview Room</h2>
+                  <p className="text-xs text-slate-500">
+                    You have disconnected from {candidateName}&apos;s session.
+                  </p>
+                </div>
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleJoin({
+                        username: interviewerName,
+                        videoEnabled: true,
+                        audioEnabled: true,
+                        videoDeviceId: "",
+                        audioDeviceId: "",
+                      })
+                    }
+                    className="rounded-xl bg-[#0F5C46] hover:opacity-90 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Rejoin Call
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.close()}
+                    className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    Close Tab
+                  </button>
+                </div>
+              </>
+            ) : error ? (
+              <>
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold text-slate-900">Unable to Connect</h2>
+                  <p className="text-xs text-slate-500">{error}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleJoin({
+                      username: interviewerName,
+                      videoEnabled: true,
+                      audioEnabled: true,
+                      videoDeviceId: "",
+                      audioDeviceId: "",
+                    })
+                  }
+                  className="rounded-xl bg-[#0F5C46] hover:opacity-90 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                >
+                  Retry Connection
+                </button>
+              </>
+            ) : (
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-slate-900">Joining Interview Room...</h2>
+                <p className="text-xs text-slate-500">
+                  Connecting {interviewerName} with {candidateName}
+                </p>
               </div>
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1 text-xs">
-                <div className="text-[10px] font-bold uppercase text-slate-400">Interviewer</div>
-                <div className="font-bold text-slate-900">{interviewerName}</div>
-                <div className="text-[11px] text-slate-500">{interviewerEmail}</div>
-              </div>
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1 text-xs">
-                <div className="text-[10px] font-bold uppercase text-slate-400">Candidate</div>
-                <div className="font-bold text-slate-900">{candidateName}</div>
-                <div className="text-[11px] font-mono text-slate-500 break-all">{roomName}</div>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       ) : (
@@ -570,9 +708,10 @@ export function AdminInterviewRoomPage() {
           serverUrl={conn.url}
           token={conn.token}
           connect
-          video={choices.videoEnabled ? { deviceId: choices.videoDeviceId } : false}
-          audio={choices.audioEnabled ? { deviceId: choices.audioDeviceId } : false}
+          video={choices.videoEnabled ? (choices.videoDeviceId ? { deviceId: choices.videoDeviceId } : true) : false}
+          audio={choices.audioEnabled ? (choices.audioDeviceId ? { deviceId: choices.audioDeviceId } : true) : false}
           onDisconnected={() => {
+            setLeftCall(true);
             setChoices(null);
             setConn(null);
           }}
@@ -583,6 +722,7 @@ export function AdminInterviewRoomPage() {
             candidateName={candidateName}
             interviewerName={interviewerName}
             onLeave={() => {
+              setLeftCall(true);
               setChoices(null);
               setConn(null);
             }}
@@ -596,7 +736,8 @@ export function AdminInterviewRoomPage() {
             onCompleteInterview={handleComplete}
             completedSaved={completedSaved}
             notes={notes}
-            onChangeNotes={setNotes}
+            onChangeNotes={handleNotesChange}
+            onRoomAlert={pushAlert}
           />
           <RoomAudioRenderer />
         </Room>
@@ -605,17 +746,34 @@ export function AdminInterviewRoomPage() {
       {/* Bottom-Right External Screen & Port Detection Alert Stack */}
       {alerts.length > 0 && (
         <div className="fixed bottom-5 right-5 z-50 w-96 max-w-[calc(100vw-2.5rem)] space-y-2.5">
-          {alerts.map((a) => (
+          {alerts.map((a) => {
+            const isInfo = a.severity === "INFO";
+            const isMed = a.severity === "MEDIUM";
+            return (
             <div
               key={a.id}
-              className="rounded-xl border border-rose-300 bg-white p-3.5 shadow-2xl flex items-start gap-3"
+              className={`rounded-xl border bg-white p-3.5 shadow-2xl flex items-start gap-3 ${
+                isInfo ? "border-emerald-300" : isMed ? "border-amber-300" : "border-rose-300"
+              }`}
             >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-600">
+              <div
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  isInfo
+                    ? "bg-emerald-100 text-emerald-700"
+                    : isMed
+                      ? "bg-amber-100 text-amber-700"
+                      : "bg-rose-100 text-rose-600"
+                }`}
+              >
                 <Alert size={16} />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-extrabold uppercase tracking-wide text-rose-700">
+                  <span
+                    className={`text-[11px] font-extrabold uppercase tracking-wide ${
+                      isInfo ? "text-emerald-700" : isMed ? "text-amber-700" : "text-rose-700"
+                    }`}
+                  >
                     {a.eventType.replace(/_/g, " ")}
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">{a.timestamp}</span>
@@ -631,7 +789,8 @@ export function AdminInterviewRoomPage() {
                 <X size={14} />
               </button>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

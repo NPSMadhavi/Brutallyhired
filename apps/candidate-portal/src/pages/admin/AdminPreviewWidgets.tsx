@@ -139,6 +139,13 @@ export function AdminCommandHeader({
     return [...candMatches, ...jobMatches];
   }, [query, applications, jobs]);
 
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 10_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const nowLabel = useMemo(() => {
     return new Intl.DateTimeFormat("en-IN", {
       weekday: "short",
@@ -146,12 +153,13 @@ export function AdminCommandHeader({
       month: "short",
       hour: "numeric",
       minute: "2-digit",
-    }).format(new Date());
-  }, []);
+      hour12: true,
+    }).format(now);
+  }, [now]);
 
   return (
-    <div className="sticky top-0 z-30 -mx-6 md:-mx-8 -mt-6 md:-mt-8 mb-6 flex items-center gap-3 border-b border-line bg-[#F5F7F6]/85 px-6 md:px-8 py-2.5 backdrop-blur">
-      <div className="relative w-full max-w-[440px]">
+    <div className="sticky top-0 z-30 -mx-4 sm:-mx-6 lg:-mx-8 -mt-4 sm:-mt-6 lg:-mt-8 mb-4 sm:mb-6 flex items-center gap-2 sm:gap-3 border-b border-line bg-[#F5F7F6]/85 px-4 sm:px-6 lg:px-8 py-2.5 backdrop-blur">
+      <div className="relative flex-1 min-w-0 max-w-[440px]">
         <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
         <input
           ref={inputRef}

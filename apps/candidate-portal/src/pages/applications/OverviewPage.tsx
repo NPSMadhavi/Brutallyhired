@@ -508,159 +508,266 @@ export function OverviewPage() {
         </div>
       </section>
 
-      <section className="card flex flex-col gap-8 md:p-8" aria-labelledby="app-h">
+      {/* Application Header */}
+      <section className="space-y-4" aria-labelledby="app-h">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="label-caps">{t("overview.yourApplication", { reference: o.reference })}</span>
-            <h2 id="app-h" className="text-[26px] leading-tight">{o.job.title}</h2>
-            <p className="text-sm text-ink-muted">
-              {[tenant.name, o.job.location, o.submittedAt ? t("overview.appliedOn", { date: f.date(o.submittedAt) }) : null].filter(Boolean).join(" · ")}
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+              APPLICATION {o.reference}
+            </span>
+            <h2 id="app-h" className="text-2xl sm:text-[28px] font-bold tracking-tight text-ink leading-tight">
+              {o.job.title}
+            </h2>
+            <p className="text-xs text-ink-muted flex flex-wrap items-center gap-2">
+              {o.job.location && <span>📍 {o.job.location}</span>}
+              {o.submittedAt && <span>Applied {f.date(o.submittedAt)}</span>}
             </p>
           </div>
-          <Pill tone={stageTone(o.stage)} dot className="px-3 py-1.5 text-[13px]">
+          <Pill tone={stageTone(o.stage)} dot className="px-3 py-1.5 text-xs">
             {(o.stage as string) === "ON_HOLD" || (o.stage as string) === "REJECTED"
               ? "In Review"
               : t(`stage.${o.stage}`)}
           </Pill>
         </div>
-        {!o.closed && (
-          <JourneyTrack
-            track={buildCandidateJourneyTrack(o.stage, o.submittedAt, {
-              screeningTestSent: matchingApp?.screeningTestSent,
-              screeningTestSubmitted: matchingApp?.screeningTestSubmitted,
-            })}
-          />
-        )}
 
-        {(o.closed || (effectiveStage as string) === "ON_HOLD" || (effectiveStage as string) === "REJECTED") && (
-          <div className="rounded-2xl border border-line bg-canvas p-6 space-y-3">
-            <div>
-              <h3 className="text-base font-bold text-ink">
-                {o.stage === "WITHDRAWN" ? "Application withdrawn" : "Application Under Review"}
-              </h3>
-              <p className="text-xs text-ink-muted mt-1 leading-relaxed">
-                {o.stage === "WITHDRAWN"
-                  ? "You withdrew this application."
-                  : "Thank you for applying. Our team will review your profile and contact you."}
-              </p>
+        {/* 7-Step Horizontal Progress Stepper Card */}
+        {!o.closed && (() => {
+          const st = (effectiveStage || o.stage || "SUBMITTED").toUpperCase();
+          const currentIdx =
+            st === "HIRED"
+              ? 6
+              : st === "ONBOARDING"
+                ? 5
+                : st === "OFFER" || st === "SELECTED"
+                  ? 4
+                  : st.includes("INTERVIEW")
+                    ? 3
+                    : st === "ASSESSMENT" || st === "SCREENING_TEST" || st === "SHORTLISTED" || st === "TEST_SUBMITTED" || st === "ASSESSMENT_SUBMITTED" || st === "ROUND_1_PASSED"
+                      ? 2
+                      : st === "IN_REVIEW" || st === "UNDER_REVIEW"
+                        ? 1
+                        : 0;
+          const steps7 = [
+            "Applied",
+            "In review",
+            "Assessment",
+            "Interviews",
+            "Offer",
+            "Onboarding",
+            "First day",
+          ];
+          return (
+            <div className="rounded-2xl border border-line bg-white px-5 py-6 shadow-card overflow-x-auto">
+              <div className="min-w-[560px] flex items-center justify-between">
+                {steps7.map((label, idx) => {
+                  const isDone = idx < currentIdx;
+                  const isCurrent = idx === currentIdx;
+                  return (
+                    <div key={label} className="flex-1 flex flex-col items-center relative">
+                      {idx > 0 && (
+                        <div
+                          className={`absolute top-4 right-1/2 w-full h-[2px] -z-0 ${
+                            idx <= currentIdx ? "bg-[#0F9D7A]" : "bg-line"
+                          }`}
+                        />
+                      )}
+                      <div
+                        className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold transition-all ${
+                          isDone
+                            ? "bg-[#0F9D7A] text-white"
+                            : isCurrent
+                              ? "bg-[#0B4F3C] text-white ring-4 ring-[#0F9D7A]/20"
+                              : "bg-white border border-line text-ink-muted"
+                        }`}
+                      >
+                        {isDone ? <Check size={14} /> : idx + 1}
+                      </div>
+                      <span
+                        className={`mt-2 text-[11px] font-semibold whitespace-nowrap ${
+                          isCurrent ? "text-[#0B4F3C] font-bold" : isDone ? "text-ink" : "text-ink-muted"
+                        }`}
+                      >
+                        {label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <div className="border-t border-line-soft pt-3 flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-ink-muted">Explore other roles at {tenant.name}</span>
-              <Link
-                to={`/${tenant.slug}/applications`}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-3.5 py-1.5 text-xs font-semibold text-white no-underline hover:bg-ink-2 shadow-sm"
-              >
-                Open Roles <Arrow size={13} className="text-white" />
-              </Link>
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
-        {!o.closed && o.stage === "IN_REVIEW" && matchingApp?.resumeAiSuitable !== false && !matchingApp?.screeningTestSubmitted && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-teal-200 bg-teal-50/40 p-5">
-            <div className="space-y-1">
-              <h3 className="text-base font-bold text-ink">Screening Test Ready</h3>
-              <p className="text-xs text-ink-muted">Complete your screening questions to proceed.</p>
-            </div>
-            <ButtonAnchor href={`/${tenant.slug}/applications/${appId}/screening`} variant="primary">
-              Start Screening Test →
-            </ButtonAnchor>
-          </div>
-        )}
+        {/* YOUR NEXT STEP Banner Card */}
+        {(() => {
+          let nextTitle = "The hiring team is deciding next steps";
+          let nextSub = "We'll be in touch soon.";
+          let nextHref: string | null = null;
+          let nextCta = "";
 
-        {!o.closed && o.stage === "OFFER" && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-teal-200 bg-teal-50/40 p-5">
-            <div className="space-y-1">
-              <h3 className="text-base font-bold text-ink">Formal Job Offer Ready</h3>
-              <p className="text-xs text-ink-muted">Review your formal employment offer letter and sign.</p>
-            </div>
-            <ButtonAnchor href={`/${tenant.slug}/applications/${appId}/offer`} variant="primary">
-              Review Formal Job Offer & Sign →
-            </ButtonAnchor>
-          </div>
-        )}
+          if (o.closed || (effectiveStage as string) === "ON_HOLD" || (effectiveStage as string) === "REJECTED") {
+            nextTitle = o.stage === "WITHDRAWN" ? "Application withdrawn" : "Application Under Review";
+            nextSub = o.stage === "WITHDRAWN"
+              ? "You withdrew this application."
+              : "Thank you for applying. Our team will review your profile and contact you.";
+          } else if (o.stage === "IN_REVIEW" && matchingApp?.resumeAiSuitable !== false && !matchingApp?.screeningTestSubmitted) {
+            nextTitle = "Complete your screening questions";
+            nextSub = "Quick screening check before moving to technical rounds.";
+            nextHref = `/${tenant.slug}/applications/${appId}/screening`;
+            nextCta = "Start Screening Test →";
+          } else if ((o.stage as string) === "SHORTLISTED" && !matchingApp?.round1Submitted) {
+            nextTitle = "Round 1 Technical Assessment Ready";
+            nextSub = "Your proctored Round 1 assessment is unlocked and ready to start.";
+            nextHref = `/${tenant.slug}/applications/${appId}/assessments/invite-${appId}`;
+            nextCta = "Start Round 1 Assessment →";
+          } else if (matchingApp?.round1Passed && !matchingApp?.round2SlotBooked) {
+            nextTitle = "Book your slot for Round 2";
+            nextSub = "You passed Round 1! Pick a convenient interview time slot.";
+            nextHref = `/${tenant.slug}/applications/${appId}/interviews`;
+            nextCta = "Book Round 2 Slot →";
+          } else if (o.stage === "INTERVIEW" || (o.stage as string).includes("INTERVIEW")) {
+            nextTitle = "Prepare for your upcoming interview";
+            nextSub = "Check your scheduled time and join the live video room when ready.";
+            nextHref = `/${tenant.slug}/applications/${appId}/interviews`;
+            nextCta = "View Interviews →";
+          } else if (o.stage === "OFFER" || (o.stage as string) === "SELECTED") {
+            nextTitle = "Review & sign your formal job offer";
+            nextSub = "Your official SGD compensation & offer letter is ready.";
+            nextHref = `/${tenant.slug}/applications/${appId}/offer`;
+            nextCta = "Review Offer Letter →";
+          } else if (o.stage === "ONBOARDING" || o.stage === "HIRED") {
+            nextTitle = "Complete your onboarding checklist";
+            nextSub = "Upload joining documents and confirm your start date.";
+            nextHref = `/${tenant.slug}/applications/${appId}/onboarding`;
+            nextCta = "Open Onboarding →";
+          }
 
-        {!o.closed && (o.stage === "ONBOARDING" || o.stage === "HIRED") && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-teal-200 bg-teal-50/40 p-5">
-            <div className="space-y-1">
-              <h3 className="text-base font-bold text-ink">Onboarding Checklist</h3>
-              <p className="text-xs text-ink-muted">Complete your onboarding documents and joining details.</p>
+          return (
+            <div className="rounded-2xl border border-[#CFE0D7] bg-[#EBF2EE] p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0B4F3C] text-white shadow-xs">
+                  <Clock size={20} />
+                </div>
+                <div className="min-w-0">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#0B4F3C]">
+                    YOUR NEXT STEP
+                  </span>
+                  <h3 className="text-base sm:text-lg font-bold text-ink leading-snug">
+                    {nextTitle}
+                  </h3>
+                  <p className="text-xs text-ink-muted mt-0.5">{nextSub}</p>
+                </div>
+              </div>
+              {nextHref && (
+                <ButtonAnchor href={nextHref} variant="primary">
+                  {nextCta}
+                </ButtonAnchor>
+              )}
             </div>
-            <ButtonAnchor href={`/${tenant.slug}/applications/${appId}/onboarding`} variant="primary">
-              Open Onboarding →
-            </ButtonAnchor>
-          </div>
-        )}
+          );
+        })()}
 
-        {/* Direct Round 2 Slot Booking CTA when Round 1 AI Evaluation Passed */}
-        {!o.closed && matchingApp?.round1Passed && !matchingApp?.round2SlotBooked && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5">
-            <div className="space-y-1">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[11px] font-bold">
-                <Check size={12} /> Selected &amp; Shortlisted for Next Round
+        {/* YOUR ROUNDS (3-Column Horizontal Cards) */}
+        {!o.closed && (() => {
+          const st = (effectiveStage || o.stage || "").toUpperCase();
+          const r1Done = Boolean(matchingApp?.round1Submitted || matchingApp?.round1Passed || st.includes("INTERVIEW") || ["OFFER", "SELECTED", "ONBOARDING", "HIRED"].includes(st));
+          const r2Done = Boolean(matchingApp?.round2Submitted || ["OFFER", "SELECTED", "ONBOARDING", "HIRED"].includes(st));
+          const r3Done = Boolean(matchingApp?.round3Status === "COMPLETED" || ["OFFER", "SELECTED", "ONBOARDING", "HIRED"].includes(st));
+
+          const roundCards = [
+            {
+              num: "Round 1",
+              title: "Assessment",
+              status: r1Done ? "Submitted" : st === "SHORTLISTED" || st === "ASSESSMENT" ? "Ready" : "Pending",
+              done: r1Done,
+            },
+            {
+              num: "Round 2",
+              title: "Live Task",
+              status: r2Done ? "Done" : matchingApp?.round2SlotBooked ? "Scheduled" : "Upcoming",
+              done: r2Done,
+            },
+            {
+              num: "Round 3",
+              title: "Interview",
+              status: r3Done ? "Done" : st.includes("INTERVIEW") ? "Scheduled" : "Upcoming",
+              done: r3Done,
+            },
+          ];
+
+          return (
+            <div className="space-y-2.5 pt-1">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                YOUR ROUNDS
               </span>
-              <h3 className="text-base font-bold text-ink">Congratulations! Book Your Slot for Round 2</h3>
-              <p className="text-xs text-ink-muted">
-                You met the required score in Round 1. Choose your preferred interview slot for the next round.
-              </p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {roundCards.map((rc) => (
+                  <div
+                    key={rc.num}
+                    className="rounded-2xl border border-line bg-white p-4 shadow-card flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                          rc.done ? "bg-[#0B4F3C] text-white" : "bg-canvas text-ink-muted border border-line"
+                        }`}
+                      >
+                        <Check size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-[11px] font-medium text-ink-muted">{rc.num}</span>
+                        <strong className="block text-sm font-bold text-ink truncate">{rc.title}</strong>
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        rc.done
+                          ? "bg-[#E2F5EF] text-[#0B6B57]"
+                          : rc.status === "Ready" || rc.status === "Scheduled"
+                            ? "bg-[#EEF3FF] text-[#2F4FB8]"
+                            : "bg-canvas text-ink-muted"
+                      }`}
+                    >
+                      {rc.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
-            <ButtonAnchor href={`/${tenant.slug}/applications/${appId}/interviews`} variant="primary">
-              Book Next Round Slot →
-            </ButtonAnchor>
-          </div>
-        )}
-
-        {/* Direct Round 1 Assessment Card (No Slot Booking Required) */}
-        {!o.closed && (o.stage as string) === "SHORTLISTED" && !matchingApp?.round1Submitted && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-teal-200 bg-teal-50/40 p-5">
-            <div className="space-y-1">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-100 text-teal-800 px-2.5 py-0.5 text-[11px] font-bold">
-                <Check size={12} /> Shortlisted for Round 1
-              </span>
-              <h3 className="text-base font-bold text-ink">Round 1 Technical Assessment Ready</h3>
-              <p className="text-xs text-ink-muted">
-                Your Round 1 proctored technical assessment is ready. You can start it directly anytime.
-              </p>
-            </div>
-            <ButtonAnchor href={`/${tenant.slug}/applications/${appId}/assessments/invite-${appId}`} variant="primary">
-              Start Round 1 Assessment →
-            </ButtonAnchor>
-          </div>
-        )}
+          );
+        })()}
       </section>
 
-      <div className="flex flex-wrap items-start gap-6">
-        <section className="card flex min-w-0 flex-[999_1_520px] flex-col gap-5 md:p-8" aria-labelledby="up-h">
+      {/* Bottom 2-Column Grid: Updates + Your Sections */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <section className="lg:col-span-7 card flex flex-col gap-5 md:p-7" aria-labelledby="up-h">
           <div className="flex items-center justify-between">
-            <h2 id="up-h" className="text-[17px]">{t("overview.updates")}</h2>
-            <span className="text-[13px] text-ink-muted">{t("overview.newestFirst")}</span>
+            <h2 id="up-h" className="text-lg font-bold text-ink">{t("overview.updates")}</h2>
+            <span className="text-xs text-ink-muted">{t("overview.newestFirst")}</span>
           </div>
           <Updates events={o.events || []} />
         </section>
 
-        <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-5">
-          {o.recruiter && (
-            <section className="card flex flex-col gap-4" aria-labelledby="rc-h">
-              <h2 id="rc-h" className="text-[17px]">{t("overview.recruiter")}</h2>
-              <div className="flex items-center gap-3.5">
-                <Avatar name={o.recruiter.name ?? o.recruiter.email} size={48} tone="teal" />
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{o.recruiter.name ?? o.recruiter.email}</p>
-                  {o.recruiter.title && <p className="text-[13px] text-ink-muted">{o.recruiter.title}</p>}
-                </div>
-              </div>
-              <ButtonAnchor href={`mailto:${o.recruiter.email}`} variant="ghost" icon={<Mail size={16} />}>
-                {t("overview.emailRecruiter", { name: o.recruiter.name?.split(" ")[0] ?? o.recruiter.email })}
-              </ButtonAnchor>
-            </section>
-          )}
-          <section className="card flex flex-col gap-3.5" aria-labelledby="see-h">
-            <h2 id="see-h" className="text-[17px]">{t("overview.transparencyTitle")}</h2>
-            <CheckRow icon={<Check size={15} />}>{t("overview.t1")}</CheckRow>
-            <CheckRow icon={<Check size={15} />}>{t("overview.t2")}</CheckRow>
-            <CheckRow muted icon={<Lock size={15} />}>{t("overview.t3")}</CheckRow>
-            <p className="border-t border-line-soft pt-3 text-[13px] leading-relaxed text-ink-muted">{t("overview.fair")}</p>
+        <aside className="lg:col-span-5 flex flex-col gap-5">
+          <section className="card flex flex-col gap-2 md:p-6" aria-labelledby="sec-h">
+            <h2 id="sec-h" className="text-lg font-bold text-ink mb-2">Your sections</h2>
+            {[
+              { label: "Screening questions", to: `${base}/screening` },
+              { label: "Assessments", to: `${base}/assessments` },
+              { label: "Interviews", to: `${base}/interviews` },
+              { label: "Offer letter", to: `${base}/offer` },
+              { label: "Onboarding", to: `${base}/onboarding` },
+            ].map((item) => (
+              <Link
+                key={item.label}
+                to={item.to}
+                className="flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold text-ink hover:bg-canvas transition-colors no-underline"
+              >
+                <span>{item.label}</span>
+                <Arrow size={14} className="text-ink-muted" />
+              </Link>
+            ))}
           </section>
+
           {canWithdraw && (
             <section className="flex flex-col gap-3 px-1">
               {!confirming ? (

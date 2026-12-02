@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
@@ -370,6 +370,7 @@ function AdminSubPage({
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-ink transition-colors cursor-pointer"
           >
             <span>&larr; Back</span>
+            <kbd className="rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">Esc</kbd>
           </button>
           {title && <h1 className="text-2xl font-bold tracking-tight text-ink">{title}</h1>}
           {subtitle && <p className="text-xs text-ink-muted">{subtitle}</p>}
@@ -401,6 +402,8 @@ export function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<
     "dashboard" | "candidates" | "jobs" | "assessments" | "interviews" | "interviewSlots" | "brutallyScore" | "offers" | "onboarding" | "staff" | "settings"
   >("dashboard");
+  const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(["dashboard"]));
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [currentAdminRole, setCurrentAdminRole] = useState<"ADMIN" | "RECRUITER" | "INTERVIEWER">("ADMIN");
 
   // State data (dynamically managed, no hardcoded jobs)
@@ -431,7 +434,6 @@ export function AdminDashboard() {
   });
 
   const [candidateJobFilter, setCandidateJobFilter] = useState("ALL");
-  const [candidateViewMode, setCandidateViewMode] = useState<"table" | "board">("table");
 
   const [interviews, setInterviews] = useState<InterviewItem[]>(() => {
     const saved = localStorage.getItem("bh_admin_interviews");
@@ -1015,7 +1017,7 @@ export function AdminDashboard() {
           id: `term-${app.id}`,
           title: `Proctoring Alert: ${app.candidateName || app.email} placed on hold`,
           detail: `${app.jobTitle} • 5 integrity alerts recorded (pending review)`,
-          time: app.submittedAt || "Recent",
+          time: formatAppliedTime(app.submittedAt),
           tone: "warn",
           targetTab: "candidates",
           appId: app.id,
@@ -1025,7 +1027,7 @@ export function AdminDashboard() {
           id: `r1pass-${app.id}`,
           title: `${app.candidateName || app.email} shortlisted for Interview`,
           detail: `${app.jobTitle} • Round 1 passed (${app.round1Score ?? app.score}/100)`,
-          time: app.submittedAt || "Recent",
+          time: formatAppliedTime(app.submittedAt),
           tone: "success",
           targetTab: "interviews",
           appId: app.id,
@@ -1034,8 +1036,8 @@ export function AdminDashboard() {
         items.push({
           id: `offer-${app.id}`,
           title: `${app.candidateName || app.email} in ${app.stage} stage`,
-          detail: `${app.jobTitle}${app.finalCtc ? ` • CTC: ₹${app.finalCtc}` : ""}`,
-          time: app.submittedAt || "Recent",
+          detail: `${app.jobTitle}${app.finalCtc ? ` • CTC: S$${app.finalCtc}` : ""}`,
+          time: formatAppliedTime(app.submittedAt),
           tone: "info",
           targetTab: "offers",
           appId: app.id,
@@ -1045,7 +1047,7 @@ export function AdminDashboard() {
           id: `newapp-${app.id}`,
           title: `New application: ${app.candidateName || app.email}`,
           detail: `${app.jobTitle} • BrutalScore ${app.score}/100`,
-          time: app.submittedAt || "Recent",
+          time: formatAppliedTime(app.submittedAt),
           tone: "info",
           targetTab: "candidates",
           appId: app.id,
@@ -1068,8 +1070,8 @@ export function AdminDashboard() {
     } catch { }
   };
   const [offerApp, setOfferApp] = useState<ApplicationItem | null>(null);
-  const [offerBaseSalary, setOfferBaseSalary] = useState("₹ 18,00,000 / year");
-  const [offerBonus, setOfferBonus] = useState("₹ 2,00,000");
+  const [offerBaseSalary, setOfferBaseSalary] = useState("S$ 18,00,000 / year");
+  const [offerBonus, setOfferBonus] = useState("S$ 2,00,000");
   const [offerEquity, setOfferEquity] = useState("5,000 RSUs (4-year vesting)");
   const [offerWorkplace, setOfferWorkplace] = useState("Visakhapatnam (Hybrid)");
   const [offerStartDate, setOfferStartDate] = useState("1st of next month");
@@ -1259,17 +1261,17 @@ export function AdminDashboard() {
   // Modals & Controls
   const [viewJobModal, setViewJobModal] = useState<JobItem | null>(null);
   const [activeReviewApp, setActiveReviewApp] = useState<ApplicationItem | null>(null);
-  const [round3CtcInput, setRound3CtcInput] = useState("18,00,000");
-  const [round3CtcWordsInput, setRound3CtcWordsInput] = useState("Eighteen Lakhs Only");
+  const [round3CtcInput, setRound3CtcInput] = useState("120,000");
+  const [round3CtcWordsInput, setRound3CtcWordsInput] = useState("One Hundred Twenty Thousand Singapore Dollars Only");
   const [round3JoiningDateInput, setRound3JoiningDateInput] = useState("1st of next month");
-  const [round3WorkLocInput, setRound3WorkLocInput] = useState("Visakhapatnam (Hybrid)");
+  const [round3WorkLocInput, setRound3WorkLocInput] = useState("Singapore (Hybrid)");
 
   useEffect(() => {
     if (activeReviewApp) {
-      setRound3CtcInput(activeReviewApp.finalCtc || activeReviewApp.expectedCtc?.replace(/[^\d,]/g, "") || "18,00,000");
-      setRound3CtcWordsInput(activeReviewApp.ctcInWords || "Eighteen Lakhs Only");
+      setRound3CtcInput(activeReviewApp.finalCtc || activeReviewApp.expectedCtc?.replace(/[^\d,]/g, "") || "120,000");
+      setRound3CtcWordsInput(activeReviewApp.ctcInWords || "One Hundred Twenty Thousand Singapore Dollars Only");
       setRound3JoiningDateInput(activeReviewApp.joiningDate || "1st of next month");
-      setRound3WorkLocInput(activeReviewApp.workLocation || activeReviewApp.city || "Visakhapatnam (Hybrid)");
+      setRound3WorkLocInput(activeReviewApp.workLocation || activeReviewApp.city || "Singapore (Hybrid)");
     }
   }, [activeReviewApp?.id]);
   const [reviewRound1Open, setReviewRound1Open] = useState(false);
@@ -2125,7 +2127,7 @@ export function AdminDashboard() {
         riskScore: 0,
         riskLevel: "LOW",
         auditTrail: [
-          { time: "00:00", event: `AI Assessment generated with Qwen 3.5:9b and emailed to ${app.email}`, tone: "ok" },
+          { time: "00:00", event: `AI Assessment generated and emailed to ${app.email}`, tone: "ok" },
           { time: "00:00", event: `Exam link created: ${examUrl}`, tone: "info" },
         ],
       };
@@ -2300,8 +2302,8 @@ export function AdminDashboard() {
           preferredScore: candScore,
           experience: candExp,
           submittedAt: new Date().toISOString(),
-          currentCtc: "₹ 12.0 LPA",
-          expectedCtc: "₹ 18.0 LPA",
+          currentCtc: "S$ 12.0 SGD",
+          expectedCtc: "S$ 18.0 SGD",
           noticePeriod: "30 Days",
           locationComfort: "Comfortable with Hybrid",
           resumeName: `${candName.trim().replace(/\s+/g, "_")}_Resume.pdf`,
@@ -2545,6 +2547,84 @@ export function AdminDashboard() {
   const [confirmPasswordInput, setConfirmPasswordInput] = useState("");
   const [passwordMsg, setPasswordMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
+  const closeAllSubPages = useCallback(() => {
+    setViewingResumeApp(null);
+    setViewJobModal(null);
+    setShareJobModal(null);
+    setRejectModalOpen(false);
+    setInviteStaffOpen(false);
+    setEditingStaff(null);
+    setAddCandOpen(false);
+    setEditingCandidate(null);
+    setRound2SlotModalOpen(false);
+    setConfirmDialog(null);
+    setScheduleModalOpen(false);
+    setOfferModalOpen(false);
+    setPreviewEmailModal(null);
+    setIsJdEditorOpen(false);
+    setNewJobOpen(false);
+    setActiveReviewApp(null);
+  }, []);
+
+  const switchTab = useCallback(
+    (nextTab: typeof activeTab) => {
+      closeAllSubPages();
+      setActiveTab(nextTab);
+    },
+    [closeAllSubPages]
+  );
+
+  useEffect(() => {
+    setVisitedTabs((prev) => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+  }, [activeTab]);
+
+  // Keyboard Escape handler to go back from any open sub-page, modal, or review view
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (previewEmailModal) { setPreviewEmailModal(null); return; }
+      if (confirmDialog?.open) { setConfirmDialog(null); return; }
+      if (offerModalOpen) { setOfferModalOpen(false); return; }
+      if (scheduleModalOpen) { setScheduleModalOpen(false); return; }
+      if (round2SlotModalOpen) { setRound2SlotModalOpen(false); return; }
+      if (rejectModalOpen) { setRejectModalOpen(false); return; }
+      if (editingCandidate) { setEditingCandidate(null); return; }
+      if (addCandOpen) { setAddCandOpen(false); return; }
+      if (editingStaff) { setEditingStaff(null); return; }
+      if (inviteStaffOpen) { setInviteStaffOpen(false); return; }
+      if (shareJobModal) { setShareJobModal(null); return; }
+      if (viewJobModal) { setViewJobModal(null); return; }
+      if (viewingResumeApp) { setViewingResumeApp(null); return; }
+      if (isJdEditorOpen) { setIsJdEditorOpen(false); setNewJobOpen(true); return; }
+      if (newJobOpen) { setNewJobOpen(false); return; }
+      if (activeReviewApp) { setActiveReviewApp(null); return; }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    previewEmailModal,
+    confirmDialog,
+    offerModalOpen,
+    scheduleModalOpen,
+    round2SlotModalOpen,
+    rejectModalOpen,
+    editingCandidate,
+    addCandOpen,
+    editingStaff,
+    inviteStaffOpen,
+    shareJobModal,
+    viewJobModal,
+    viewingResumeApp,
+    isJdEditorOpen,
+    newJobOpen,
+    activeReviewApp,
+  ]);
+
   const handleChangeOwnPassword = (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordMsg(null);
@@ -2670,24 +2750,36 @@ export function AdminDashboard() {
   );
 
   return (
-    <div className="flex min-h-screen bg-canvas text-ink">
-      {/* Left Sidebar Navigation */}
-      <aside className="sticky top-0 h-screen w-64 shrink-0 border-r border-line bg-white flex flex-col justify-between p-4 z-30 shadow-sm">
-        <div className="space-y-6">
-          {/* Brand Mark in Sidebar */}
-          <div className="flex items-center gap-3 px-2 pt-2">
-            <div className="sheen grid h-9 w-9 place-items-center rounded-xl bg-brand text-brand-fg font-bold text-sm shadow-xs">
-              {initials(tenant.name || "T")}
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold tracking-tight text-ink truncate">
-                {tenant.name || "Talentra AI"}
+    <div className="flex h-screen overflow-hidden bg-canvas text-ink">
+      {/* Left Sidebar Navigation (Desktop) */}
+      <div className="hidden lg:flex relative h-screen shrink-0 z-40">
+        <aside
+          className={`flex h-screen shrink-0 border-r border-line bg-white flex-col justify-between px-3 py-4 shadow-sm transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] overflow-y-auto overflow-x-hidden ${
+            sidebarOpen ? "w-60 xl:w-64" : "w-[72px]"
+          }`}
+        >
+          <div className="space-y-6">
+            {/* Brand Mark in Sidebar */}
+            <div className="flex items-center pl-1.5 pt-2">
+              <div
+                title={tenant.name || "Talentra AI"}
+                className="sheen grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-brand-fg font-bold text-sm shadow-xs"
+              >
+                {initials(tenant.name || "T")}
               </div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-                Admin Command Center
+              <div
+                className={`min-w-0 overflow-hidden whitespace-nowrap transition-all duration-200 ease-out ${
+                  sidebarOpen ? "ml-3 max-w-[170px] opacity-100" : "ml-0 max-w-0 opacity-0"
+                }`}
+              >
+                <div className="text-sm font-bold tracking-tight text-ink truncate">
+                  {tenant.name || "Talentra AI"}
+                </div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                  Admin Command Center
+                </div>
               </div>
             </div>
-          </div>
 
           {/* Primary Nav */}
           <nav className="space-y-1">
@@ -2709,29 +2801,40 @@ export function AdminDashboard() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => {
-                    setActiveTab(tab.id as any);
-                    setActiveReviewApp(null);
-                    setNewJobOpen(false);
-                  }}
-                  className={`group w-full flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-semibold transition-all duration-200 cursor-pointer ${
+                  title={!sidebarOpen ? (tab.badge > 0 ? `${tab.label} (${tab.badge})` : tab.label) : undefined}
+                  aria-label={tab.label}
+                  onClick={() => switchTab(tab.id as any)}
+                  className={`group relative w-full flex items-center rounded-xl px-3 py-2.5 text-[13px] font-semibold transition-colors duration-200 cursor-pointer ${
                     isActive
                       ? "bg-brand text-brand-fg shadow-[0_10px_22px_-14px_rgb(var(--brand))]"
-                      : "text-ink-2 hover:bg-[#EFF4F1] hover:pl-3.5 hover:text-ink"
+                      : "text-ink-2 hover:bg-[#EFF4F1] hover:text-ink"
                   }`}
                 >
-                  <span className={`transition-transform duration-300 ${isActive ? "text-brand-fg" : "text-ink-muted group-hover:scale-110"}`}>
+                  <span className={`w-6 shrink-0 flex items-center justify-center transition-transform duration-200 ${isActive ? "text-brand-fg" : "text-ink-muted group-hover:scale-110"}`}>
                     {tab.icon}
                   </span>
-                  <span className="flex-1 text-left">{tab.label}</span>
-                  {tab.badge > 0 && (
+                  <span
+                    className={`flex flex-1 items-center justify-between overflow-hidden whitespace-nowrap transition-all duration-200 ease-out ${
+                      sidebarOpen ? "ml-2.5 max-w-[180px] opacity-100" : "ml-0 max-w-0 opacity-0"
+                    }`}
+                  >
+                    <span className="truncate">{tab.label}</span>
+                    {tab.badge > 0 && (
+                      <span
+                        className={`ml-2 min-w-[20px] rounded-full px-1.5 py-0.5 text-center text-[10.5px] font-bold ${
+                          isActive ? "bg-white/20 text-white" : "bg-[#E2F1EA] text-brand"
+                        }`}
+                      >
+                        {tab.badge}
+                      </span>
+                    )}
+                  </span>
+                  {!sidebarOpen && tab.badge > 0 && (
                     <span
-                      className={`min-w-[20px] rounded-full px-1.5 py-0.5 text-center text-[10.5px] font-bold ${
-                        isActive ? "bg-white/20 text-white" : "bg-[#E2F1EA] text-brand"
+                      className={`absolute top-1.5 right-2 h-2 w-2 rounded-full ${
+                        isActive ? "bg-white" : "bg-brand"
                       }`}
-                    >
-                      {tab.badge}
-                    </span>
+                    />
                   )}
                 </button>
               );
@@ -2740,10 +2843,16 @@ export function AdminDashboard() {
         </div>
 
         {/* Sidebar Footer */}
-        <div className="space-y-3 border-t border-line pt-4">
-          <div className="flex items-center justify-between px-2 py-1">
-            <div className="flex items-center gap-2.5 min-w-0">
+        <div className="space-y-2 border-t border-line pt-4">
+          <div className="flex items-center pl-1.5 py-1">
+            <div className="shrink-0" title={!sidebarOpen ? `${loggedInAdmin.name} (${loggedInAdmin.role})` : undefined}>
               <Avatar name={loggedInAdmin.name} size={34} />
+            </div>
+            <div
+              className={`flex flex-1 items-center justify-between min-w-0 overflow-hidden whitespace-nowrap transition-all duration-200 ease-out ${
+                sidebarOpen ? "ml-2.5 max-w-[180px] opacity-100" : "ml-0 max-w-0 opacity-0"
+              }`}
+            >
               <div className="flex flex-col text-left leading-tight min-w-0">
                 <span className="text-xs font-bold text-ink truncate" title={loggedInAdmin.email}>
                   {loggedInAdmin.name}
@@ -2752,21 +2861,118 @@ export function AdminDashboard() {
                   Role: {loggedInAdmin.role === "ADMIN" ? "Admin" : loggedInAdmin.role === "RECRUITER" ? "Recruiter" : "Interviewer"}
                 </span>
               </div>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title="Sign out of Admin"
+                aria-label="Sign out of Admin"
+                className="p-1.5 text-ink-muted hover:text-rose-600 rounded-lg hover:bg-canvas transition-colors cursor-pointer shrink-0"
+              >
+                <LogOut size={16} />
+              </button>
             </div>
+          </div>
+          {!sidebarOpen && (
             <button
               type="button"
               onClick={handleSignOut}
               title="Sign out of Admin"
-              className="p-1.5 text-ink-muted hover:text-rose-600 rounded-lg hover:bg-canvas transition-colors"
+              aria-label="Sign out of Admin"
+              className="mx-auto flex h-8 w-8 items-center justify-center text-ink-muted hover:text-rose-600 rounded-lg hover:bg-canvas transition-colors cursor-pointer"
             >
               <LogOut size={16} />
             </button>
-          </div>
+          )}
         </div>
-      </aside>
+        </aside>
+
+        {/* Centered Pull-Out / Collapse Handle on Sidebar Edge */}
+        <button
+          type="button"
+          onClick={() => setSidebarOpen((v) => !v)}
+          title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+          aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+          className="absolute top-1/2 -right-[18px] -translate-y-1/2 z-50 flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-ink-2 shadow-sm hover:border-brand/50 hover:text-brand hover:scale-105 transition-[transform,colors,border-color] duration-200 cursor-pointer"
+        >
+          <svg
+            className={`h-5 w-5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              sidebarOpen ? "rotate-0" : "rotate-180"
+            }`}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+        </button>
+      </div>
 
       {/* Main Content Area */}
-      <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-6 md:p-8 space-y-8">
+      <main className="flex-1 min-w-0 h-screen overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 space-y-6 lg:space-y-8">
+        <div className="mx-auto w-full max-w-[1440px] space-y-6 lg:space-y-8">
+        {/* Mobile & Tablet Compact Header + Scrollable Nav */}
+        <div className="lg:hidden space-y-3 border-b border-line pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="sheen grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand text-brand-fg font-bold text-xs shadow-xs">
+                {initials(tenant.name || "T")}
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold tracking-tight text-ink truncate">
+                  {tenant.name || "Talentra AI"}
+                </div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted truncate">
+                  Admin Command Center
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="hidden sm:inline text-xs font-semibold text-ink-2 truncate max-w-[140px]">
+                {loggedInAdmin.name}
+              </span>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title="Sign out of Admin"
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink-2 hover:text-rose-600 transition-colors"
+              >
+                <LogOut size={14} />
+                <span className="hidden sm:inline">Sign out</span>
+              </button>
+            </div>
+          </div>
+          <nav className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+            {[
+              { id: "dashboard", label: "Overview" },
+              { id: "candidates", label: `Candidates (${applications.length})` },
+              { id: "jobs", label: `Jobs (${jobs.length})` },
+              { id: "assessments", label: "Assessments" },
+              { id: "brutallyScore", label: "Talentra Score" },
+              { id: "interviews", label: `Interviews (${interviews.length})` },
+              { id: "interviewSlots", label: "Interview Slots" },
+              { id: "offers", label: "Offers" },
+              { id: "onboarding", label: "Onboarding" },
+              { id: "staff", label: `Team (${staff.length})` },
+              { id: "settings", label: "My Account" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchTab(tab.id as any)}
+                className={`whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                  activeTab === tab.id
+                    ? "bg-brand text-brand-fg shadow-xs"
+                    : "bg-white border border-line text-ink-2 hover:text-ink"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+        </div>
         <AdminCommandHeader
           applications={applications}
           jobs={jobs}
@@ -2780,20 +2986,20 @@ export function AdminDashboard() {
               setReadAdminNotifIds(next);
               localStorage.setItem("bh_admin_read_notifs", JSON.stringify(next));
             }
-            setActiveTab(n.targetTab);
+            switchTab(n.targetTab);
           }}
           onSelectCandidate={(appId) => {
             const target = applications.find((a) => a.id === appId);
             if (target) {
-              setActiveTab("candidates");
+              switchTab("candidates");
               setActiveReviewApp(target);
             }
           }}
-          onSelectJob={() => setActiveTab("jobs")}
+          onSelectJob={() => switchTab("jobs")}
         />
         {!hasActiveSubPage && (
           <div
-            key={`${activeTab}-${activeReviewApp?.id ?? ""}-${newJobOpen ? "new" : ""}-${editingJob?.id ?? ""}`}
+            key="admin-tab-shell"
             className="rise space-y-6"
           >
             {(newJobOpen ? (
@@ -2906,7 +3112,7 @@ export function AdminDashboard() {
 
                 <Field label="Compensation Range (Internal Only)" hint="Used automatically for Expected CTC screening">
                   <Input
-                    placeholder="e.g. ₹5–8 LPA"
+                    placeholder="e.g. S$5–8 SGD"
                     value={newJobCompRange}
                     onChange={(e) => setNewJobCompRange(e.target.value)}
                   />
@@ -3076,7 +3282,7 @@ export function AdminDashboard() {
 
                 <Field label="Compensation Range (Internal Only)">
                   <Input
-                    placeholder="e.g. ₹5–8 LPA"
+                    placeholder="e.g. S$5–8 SGD"
                     value={editJobCompRange}
                     onChange={(e) => setEditJobCompRange(e.target.value)}
                   />
@@ -3620,9 +3826,6 @@ export function AdminDashboard() {
                 <div className="rounded-xl border border-line bg-white p-3.5 text-xs space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <strong className="text-ink">BrutalScore™ Breakdown &amp; Audit</strong>
-                    <span className="text-[11px] font-mono text-ink-muted">
-                      Model: qwen3.5:9b · Rubric: rubric-v1 · JD v{jobs.find((j) => j.title === activeReviewApp.jobTitle)?.jdVersion || 1}
-                    </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <div className="rounded-lg bg-canvas px-2.5 py-1.5">
@@ -3722,7 +3925,7 @@ export function AdminDashboard() {
                             Round 1: Technical & Architecture Practical Assessment
                           </h4>
                           <span className="text-xs text-ink-muted">
-                            15 Questions Evaluated • 45 Mins Timed • Evaluated with Qwen 3.5:9b & BrutalAssessAI™
+                            15 Questions Evaluated • 45 Mins Timed
                           </span>
                         </div>
                       </div>
@@ -3819,9 +4022,6 @@ export function AdminDashboard() {
                             : "▼ View Complete 15 Questions & Candidate Answers Breakdown"}
                         </span>
                       </button>
-                      <span className="text-[11px] text-ink-muted font-mono">
-                        Rubric: rubric-v1 · Model: qwen3.5:9b
-                      </span>
                     </div>
 
                     {/* Detailed 15 Questions Breakdown Drawer */}
@@ -3870,38 +4070,6 @@ export function AdminDashboard() {
                         })}
                       </div>
                     )}
-
-                    {/* HR DECISION: SELECT FOR ROUND 1 & SEND ROUND 2 TIME SLOTS */}
-                    <div className="rounded-xl border border-teal-300 bg-gradient-to-r from-teal-50 to-emerald-50/60 p-4 space-y-3 shadow-xs">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="space-y-0.5">
-                          <h5 className="font-bold text-sm text-teal-950 flex items-center gap-2">
-                            <span>🎯</span> HR Decision: Select for Round 1 & Dispatch Round 2 Slots
-                          </h5>
-                          <p className="text-xs text-teal-900/80 max-w-xl">
-                            Candidate scored {r1Score}/100 on Round 1 Practical Assessment. Once satisfied with the submission, HR can select the candidate for Round 1 and dispatch Round 2 interview time slots.
-                          </p>
-                        </div>
-
-                        {activeReviewApp.round1Passed ? (
-                          <span className="rounded-full bg-teal-600 text-white px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-xs">
-                            <Check size={14} /> Selected for Round 1 · Round 2 Slots Sent
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRound2SlotTargetApp(activeReviewApp);
-                              setRound2SlotModalOpen(true);
-                            }}
-                            className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs px-4 py-2 transition-all shadow-sm flex items-center gap-2 cursor-pointer"
-                          >
-                            <span>✓</span>
-                            <span>Select for Round 1 & Send Round 2 Time Slots</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
                   </div>
                 )}
 
@@ -3938,19 +4106,19 @@ export function AdminDashboard() {
                   </div>
                   {activeReviewApp.finalCtc && (
                     <span className="rounded-full bg-emerald-600 text-white px-3 py-1 text-xs font-bold shrink-0">
-                      CTC Saved: ₹{activeReviewApp.finalCtc}
+                      CTC Saved: S${activeReviewApp.finalCtc}
                     </span>
                   )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold text-ink-muted mb-1">Annual CTC (₹)</label>
+                    <label className="block text-[11px] font-bold text-ink-muted mb-1">Annual CTC (SGD S$)</label>
                     <input
                       type="text"
                       value={round3CtcInput}
                       onChange={(e) => setRound3CtcInput(e.target.value)}
-                      placeholder="e.g. 18,00,000"
+                      placeholder="e.g. 120,000"
                       className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-ink focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
@@ -3960,7 +4128,7 @@ export function AdminDashboard() {
                       type="text"
                       value={round3CtcWordsInput}
                       onChange={(e) => setRound3CtcWordsInput(e.target.value)}
-                      placeholder="e.g. Eighteen Lakhs Only"
+                      placeholder="e.g. One Hundred Twenty Thousand SGD"
                       className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
@@ -4095,7 +4263,7 @@ export function AdminDashboard() {
                         localStorage.setItem(`bh_offer_${activeReviewApp.id}`, JSON.stringify(draftRecord));
                       } catch { }
 
-                      showFeedback(`✓ CTC (₹${cleanCtc}) saved & Offer Draft prepared for review!`);
+                      showFeedback(`✓ CTC (S$${cleanCtc}) saved & Offer Draft prepared for review!`);
                     }}
                   >
                     Save CTC &amp; Prepare Offer Draft
@@ -4129,26 +4297,6 @@ export function AdminDashboard() {
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
-                <div className="flex rounded-xl border border-line bg-white p-1 shadow-xs">
-                  <button
-                    type="button"
-                    onClick={() => setCandidateViewMode("table")}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                      candidateViewMode === "table" ? "bg-brand text-white shadow-xs" : "text-ink-2 hover:bg-canvas"
-                    }`}
-                  >
-                    Table
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCandidateViewMode("board")}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                      candidateViewMode === "board" ? "bg-brand text-white shadow-xs" : "text-ink-2 hover:bg-canvas"
-                    }`}
-                  >
-                    Board
-                  </button>
-                </div>
                 <Button size="sm" icon={<Plus size={15} />} onClick={() => setAddCandOpen(true)}>
                   Add Candidate
                 </Button>
@@ -4205,82 +4353,7 @@ export function AdminDashboard() {
               </span>
             </div>
 
-            {/* Candidates Kanban Board OR Table */}
-            {candidateViewMode === "board" ? (
-              <div className="flex gap-3 overflow-x-auto pb-4">
-                {[
-                  { id: "SUBMITTED", label: "Submitted", pill: "bg-[#EEF3FF] text-[#2F4FB8] ring-[#D9E3FF]" },
-                  { id: "IN_REVIEW", label: "In Review", pill: "bg-[#FFF6E5] text-[#9A5B00] ring-[#F7E1B5]" },
-                  { id: "ASSESSMENT", label: "Assessment", pill: "bg-[#F6EEFF] text-[#7A3DC8] ring-[#E7D7FA]" },
-                  { id: "INTERVIEW", label: "Interview", pill: "bg-[#ECEFFF] text-[#3B47B8] ring-[#D8DCFA]" },
-                  { id: "OFFER", label: "Offer", pill: "bg-[#E4F6EF] text-[#0B6B57] ring-[#C7EBDD]" },
-                  { id: "ONBOARDING", label: "Onboarding", pill: "bg-[#E4F6EF] text-[#0B6B57] ring-[#C7EBDD]" },
-                  { id: "HIRED", label: "Hired", pill: "bg-[#DDF4E8] text-[#0B5D45] ring-[#B3E3CB]" },
-                  { id: "REJECTED", label: "Rejected", pill: "bg-[#FDECEC] text-[#B42323] ring-[#F6D0D0]" },
-                ].map((col) => {
-                  const colApps = filteredApps.filter((a) => (a.stage || "SUBMITTED") === col.id);
-  return (
-                    <section
-                      key={col.id}
-                      className="flex w-[270px] shrink-0 flex-col gap-2 rounded-2xl bg-[#ECF1EE] p-2.5"
-                    >
-                      <header className="flex items-center justify-between px-2 py-1">
-                        <span className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wide ring-1 ${col.pill}`}>
-                          {col.label}
-                        </span>
-                        <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-ink-3">
-                          {colApps.length}
-                        </span>
-                      </header>
-                      <ul className="flex flex-col gap-2">
-                        {colApps.length === 0 ? (
-                          <li className="px-2 py-6 text-center text-xs text-ink-muted">No one here</li>
-                        ) : (
-                          colApps.map((app) => (
-                            <li key={app.id}>
-                              <button
-                                type="button"
-                                onClick={() => setActiveReviewApp(app)}
-                                className="flex w-full flex-col gap-2 rounded-xl border border-line bg-white p-3 text-left shadow-card transition-all duration-300 hover:-translate-y-0.5 hover:border-brand/30 hover:shadow-lift cursor-pointer"
-                              >
-                                <div className="flex items-start gap-2">
-                                  <Avatar name={app.candidateName || app.email} size={30} />
-                                  <div className="min-w-0 flex-1">
-                                    <strong className="block truncate text-xs font-bold text-ink">
-                                      {app.candidateName || app.email}
-                                    </strong>
-                                    <span className="block truncate text-[11px] text-ink-muted">
-                                      {app.jobTitle}
-                                    </span>
-                                  </div>
-                                  <span
-                                    className={`rounded-lg px-1.5 py-0.5 font-display text-xs font-extrabold ${
-                                      app.score < threshold
-                                        ? "bg-[#FFF1DF] text-[#A45A00]"
-                                        : "bg-[#E2F5EF] text-[#0B6B57]"
-                                    }`}
-                                  >
-                                    {app.score}
-                                  </span>
-                                </div>
-                                {app.rejectionReason && (
-                                  <span className="rounded-lg bg-rose-50 px-2 py-1 text-[10.5px] text-rose-800 line-clamp-2">
-                                    {app.rejectionReason}
-                                  </span>
-                                )}
-                                <span className="text-[11px] text-ink-muted">
-                                  Applied {formatAppliedTime(app.submittedAt)}
-                                </span>
-                              </button>
-                            </li>
-                          ))
-                        )}
-                      </ul>
-                    </section>
-                  );
-                })}
-              </div>
-            ) : (
+            {/* Candidates Table */}
             <Card className="overflow-hidden p-0">
               {filteredApps.length === 0 ? (
                 <div className="p-12 text-center space-y-2">
@@ -4411,7 +4484,6 @@ export function AdminDashboard() {
                 </div>
               )}
             </Card>
-            )}
           </div>
         )}
 
@@ -4568,8 +4640,8 @@ export function AdminDashboard() {
         )}
 
         {/* TAB 4: ASSESSMENTS */}
-        {activeTab === "assessments" && (
-          <div className="space-y-5">
+        {(activeTab === "assessments" || visitedTabs.has("assessments")) && (
+          <div className={activeTab === "assessments" ? "space-y-5" : "hidden"}>
             {/* Clean Header */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">
@@ -5028,8 +5100,8 @@ export function AdminDashboard() {
         )}
 
         {/* TAB: INTERVIEWS */}
-        {activeTab === "interviews" && (
-          <div className="space-y-8">
+        {(activeTab === "interviews" || visitedTabs.has("interviews")) && (
+          <div className={activeTab === "interviews" ? "space-y-8" : "hidden"}>
             <InterviewsModule
               jobs={jobs}
               applications={applications}
@@ -5038,7 +5110,7 @@ export function AdminDashboard() {
               currentAdmin={loggedInAdmin}
               onNavigateToOffer={(candidateId) => {
                 if (sessionStorage.getItem("bh_open_offer_candidate_id")) {
-                  setActiveTab("offers");
+                  switchTab("offers");
                   return;
                 }
                 const target = applications.find(
@@ -5048,7 +5120,7 @@ export function AdminDashboard() {
                   setOfferApp(target);
                   setOfferModalOpen(true);
                 } else {
-                  setActiveTab("offers");
+                  switchTab("offers");
                 }
               }}
             />
@@ -5056,39 +5128,47 @@ export function AdminDashboard() {
         )}
 
         {/* TAB: INTERVIEW SLOTS MODULE */}
-        {activeTab === "interviewSlots" && (
-          <InterviewSlotsModule
-            jobs={jobs}
-            applications={applications}
-            tenant={tenant}
-            currentAdmin={loggedInAdmin}
-          />
+        {(activeTab === "interviewSlots" || visitedTabs.has("interviewSlots")) && (
+          <div className={activeTab === "interviewSlots" ? "block" : "hidden"}>
+            <InterviewSlotsModule
+              jobs={jobs}
+              applications={applications}
+              tenant={tenant}
+              currentAdmin={loggedInAdmin}
+            />
+          </div>
         )}
 
         {/* TAB: BRUTALLY SCORE MODULE */}
-        {activeTab === "brutallyScore" && (
-          <BrutallyScoreModule jobs={jobs} tenant={tenant} applications={applications} />
+        {(activeTab === "brutallyScore" || visitedTabs.has("brutallyScore")) && (
+          <div className={activeTab === "brutallyScore" ? "block" : "hidden"}>
+            <BrutallyScoreModule jobs={jobs} tenant={tenant} applications={applications} />
+          </div>
         )}
 
         {/* TAB: OFFERS MODULE */}
-        {activeTab === "offers" && (
-          <OfferModule
-            applications={applications as any}
-            jobs={jobs}
-            onUpdateApplications={(updated) => setApplications(updated as any)}
-            tenant={tenant}
-            onNavigateToOnboarding={() => setActiveTab("onboarding")}
-          />
+        {(activeTab === "offers" || visitedTabs.has("offers")) && (
+          <div className={activeTab === "offers" ? "block" : "hidden"}>
+            <OfferModule
+              applications={applications as any}
+              jobs={jobs}
+              onUpdateApplications={(updated) => setApplications(updated as any)}
+              tenant={tenant}
+              onNavigateToOnboarding={() => switchTab("onboarding")}
+            />
+          </div>
         )}
 
         {/* TAB: ONBOARDING MODULE */}
-        {activeTab === "onboarding" && (
-          <OnboardingModule
-            applications={applications}
-            jobs={jobs}
-            tenant={tenant}
-            onNavigateToOffers={() => setActiveTab("offers")}
-          />
+        {(activeTab === "onboarding" || visitedTabs.has("onboarding")) && (
+          <div className={activeTab === "onboarding" ? "block" : "hidden"}>
+            <OnboardingModule
+              applications={applications}
+              jobs={jobs}
+              tenant={tenant}
+              onNavigateToOffers={() => switchTab("offers")}
+            />
+          </div>
         )}
 
         {/* TAB 5: STAFF */}
@@ -5167,8 +5247,8 @@ export function AdminDashboard() {
         )}
 
         {/* TAB 6: MY ACCOUNT (LOGGED-IN USER DETAILS & PASSWORD CHANGE) */}
-        {activeTab === "settings" && (
-          <div className="space-y-6 max-w-3xl">
+        {(activeTab === "settings" || visitedTabs.has("settings")) && (
+          <div className={activeTab === "settings" ? "space-y-6 max-w-3xl" : "hidden"}>
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-ink">My Account</h1>
               <p className="text-sm text-ink-muted">
@@ -6204,19 +6284,19 @@ export function AdminDashboard() {
           className="space-y-4"
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="Annual Base Compensation">
+            <Field label="Annual Base Compensation (SGD)">
               <Input
                 value={offerBaseSalary}
                 onChange={(e) => setOfferBaseSalary(e.target.value)}
-                placeholder="e.g. ₹ 18,00,000 / year"
+                placeholder="e.g. S$ 120,000 / year"
                 required
               />
             </Field>
-            <Field label="Joining Bonus">
+            <Field label="Joining Bonus (SGD)">
               <Input
                 value={offerBonus}
                 onChange={(e) => setOfferBonus(e.target.value)}
-                placeholder="e.g. ₹ 2,00,000"
+                placeholder="e.g. S$ 12,000"
                 required
               />
             </Field>
@@ -6234,7 +6314,7 @@ export function AdminDashboard() {
               <Input
                 value={offerWorkplace}
                 onChange={(e) => setOfferWorkplace(e.target.value)}
-                placeholder="Visakhapatnam (Hybrid)"
+                placeholder="Singapore (Hybrid)"
                 required
               />
             </Field>
@@ -6332,6 +6412,7 @@ export function AdminDashboard() {
           </div>
         )}
       </AdminSubPage>
+        </div>
       </main>
     </div>
   );

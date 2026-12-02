@@ -439,7 +439,7 @@ export function Round2ProjectWorkspace({
           <div>
             <p className="font-bold text-ink text-sm">Ready to submit your Round 2 technical project for AI & HR evaluation?</p>
             <p className="text-xs text-ink-muted mt-0.5">
-              Submitting will run automated code validation + Qwen AI rubric scoring and notify HR. You cannot edit after submission.
+              Submitting will run automated code validation + AI scoring and notify HR. You cannot edit after submission.
             </p>
           </div>
           <div className="flex items-center gap-2">

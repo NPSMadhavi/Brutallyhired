@@ -51,10 +51,10 @@ export function OfferPage() {
     respondedAt: localAccepted ? new Date().toISOString() : null,
     terms: [
       { label: "Position", value: customTerms?.jobTitle || "Software Developer" },
-      { label: "Annual Base Salary", value: customTerms?.baseSalary || "₹ 18,00,000 / year" },
-      { label: "Joining Bonus", value: customTerms?.bonus || "₹ 2,00,000" },
+      { label: "Annual Base Salary", value: customTerms?.baseSalary || "S$ 120,000 / year" },
+      { label: "Joining Bonus", value: customTerms?.bonus || "S$ 12,000" },
       { label: "Equity Grant", value: customTerms?.equity || "5,000 RSUs (4-year vesting)" },
-      { label: "Workplace & Location", value: customTerms?.location || "Visakhapatnam (Hybrid)" },
+      { label: "Workplace & Location", value: customTerms?.location || "Singapore (Hybrid)" },
       { label: "Start Date", value: customTerms?.startDate || "1st of next month" },
     ],
     message:

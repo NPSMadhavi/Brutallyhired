@@ -72,8 +72,8 @@ interface BrutallyScoreModuleProps {
 
 // Standard Universal Candidate Screening Questions:
 // Basic candidate information questions applicable to all applicants:
-// 1. Current CTC (₹ LPA)
-// 2. Expected CTC (₹ LPA)
+// 1. Current Annual Compensation (SGD S$)
+// 2. Expected Annual Compensation (SGD S$)
 // 3. What is your official notice period?
 // 4. Are you comfortable with the specified work location?
 // 5. Total Experience
@@ -81,22 +81,22 @@ export function getStandardGlobalScreeningQuestions(): ScreeningQuestion[] {
   return [
     {
       id: "q-current-ctc",
-      prompt: "Current CTC (₹ LPA)",
+      prompt: "Current Annual Compensation (SGD S$)",
       type: "NUMBER",
       options: [],
-      placeholder: "e.g. 8.5",
-      expectedAnswer: "Current annualized CTC in Lakhs Per Annum (₹ LPA)",
+      placeholder: "e.g. 96000",
+      expectedAnswer: "Current annualized compensation in Singapore Dollars (SGD)",
       points: 20,
       category: "Compensation",
       required: true,
     },
     {
       id: "q-expected-ctc",
-      prompt: "Expected CTC (₹ LPA)",
+      prompt: "Expected Annual Compensation (SGD S$)",
       type: "NUMBER",
       options: [],
-      placeholder: "e.g. 14.0",
-      expectedAnswer: "Expected annual compensation in Lakhs Per Annum (₹ LPA)",
+      placeholder: "e.g. 120000",
+      expectedAnswer: "Expected annualized compensation in Singapore Dollars (SGD)",
       points: 20,
       category: "Compensation",
       required: true,
@@ -202,7 +202,7 @@ export function buildRoleScreeningQuestions(job: {
         ...q,
         placeholder: `e.g. ${roleLpa}`,
         maxExpectedValue: roleLpa,
-        expectedAnswer: `Up to ₹${roleLpa} LPA (matching role budget)`,
+        expectedAnswer: `Up to S$${roleLpa} SGD (matching role budget)`,
       };
     }
     if (q.id === "q-total-experience") {
@@ -379,7 +379,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
           ...q,
           placeholder: `e.g. ${roleLpa}`,
           maxExpectedValue: roleLpa,
-          expectedAnswer: `Up to ₹${roleLpa} LPA (matching role budget)`,
+          expectedAnswer: `Up to S$${roleLpa} SGD (matching role budget)`,
         };
       }
       if (q.id === "q-total-experience" && (selectedJob as JobItem).experience) {
@@ -532,20 +532,6 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               </option>
             ))}
           </select>
-
-          <button
-            type="button"
-            onClick={() => {
-              const msg = `Rescored ${applications.length} applications against ${resumeThreshold} threshold.`;
-              setRoleNotice(msg);
-              dispatchToast(msg, "success");
-              setTimeout(() => setRoleNotice(""), 3000);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:border-brand hover:text-brand transition-colors shadow-xs cursor-pointer"
-          >
-            <span>↻</span>
-            <span>Rescore all</span>
-          </button>
         </div>
       </div>
 
@@ -714,7 +700,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                     }
                     className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink"
                   >
-                    <option value="NUMBER">Number / Currency (₹ LPA)</option>
+                    <option value="NUMBER">Number / Currency (S$ SGD)</option>
                     <option value="MCQ">Multiple Choice (Dropdown / Radio)</option>
                     <option value="SHORT_ANSWER">Short Text Answer</option>
                     <option value="YES_NO">Yes / No Radio</option>
@@ -777,7 +763,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                   type="text"
                   value={q.prompt}
                   onChange={(e) => handleUpdateScreeningQuestion(q.id, { prompt: e.target.value })}
-                  placeholder="e.g. Current CTC (₹ LPA)"
+                  placeholder="e.g. Current CTC (S$ SGD)"
                   className="w-full rounded-xl border border-line bg-surface px-3.5 py-2 text-xs font-bold text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                 />
               </div>
@@ -801,7 +787,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                         placeholder="Placeholder (e.g. 8.5)"
                         className="w-40 rounded-lg border border-line bg-canvas/60 px-3 py-1.5 text-xs text-ink font-mono focus:border-brand focus:outline-none"
                       />
-                      <span className="text-xs font-semibold text-ink-muted">₹ LPA</span>
+                      <span className="text-xs font-semibold text-ink-muted">S$ SGD</span>
                     </div>
                   </div>
                   {isCurrentCtc ? (
@@ -820,7 +806,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                           onChange={(e) =>
                             handleUpdateScreeningQuestion(q.id, { expectedAnswer: e.target.value })
                           }
-                          placeholder="e.g. 8 - 14 LPA"
+                          placeholder="e.g. 8 - 14 SGD"
                           className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
                         />
                       </div>

@@ -111,7 +111,7 @@ export function fillOfferTemplate(templateContent: string, offer: ThreePageOffer
     "{{estimatedTaxAnnual}}": b.fmt(b.estimatedTdsAnnual),
     "[Candidate Name]": offer.candidateName || "",
     "[Job Title]": offer.jobTitle || "",
-    "[Annual CTC]": `₹${offer.annualCtc}`,
+    "[Annual CTC]": `S$${offer.annualCtc}`,
     "[Joining Date]": offer.joiningDate || "",
     "[Work Location]": offer.workLocation || "",
     "[Company Name]": offer.companyName || "",
@@ -142,11 +142,11 @@ export function fillOfferTemplatePages(
     "",
     "----------------------------------------------------------------",
     `CANDIDATE & COMPENSATION SUMMARY (${offer.candidateName} — ${offer.jobTitle})`,
-    `Annual CTC: ₹${offer.annualCtc} (${offer.ctcInWords})`,
-    `Basic (40%): ₹${b.fmt(b.basicAnnual)}/yr | HRA (20%): ₹${b.fmt(b.hraAnnual)}/yr | Special Allowance: ₹${b.fmt(b.specialAllowanceAnnual)}/yr`,
-    `Gross Salary: ₹${b.fmt(b.grossAnnual)}/yr (₹${b.fmt(b.grossMonthly)}/mo)`,
-    `Deductions (Emp. PF + Prof. Tax + Est. TDS): ₹${b.fmt(b.totalDeductionsAnnual)}/yr`,
-    `Net Take-Home Pay: ₹${b.fmt(b.netAnnual)}/yr (₹${b.fmt(b.netMonthly)}/month)`,
+    `Annual CTC (SGD): S$${offer.annualCtc} (${offer.ctcInWords})`,
+    `Base Salary (75%): S$${b.fmt(b.basicAnnual)}/yr | Flex Allowance (25%): S$${b.fmt(b.hraAnnual + b.specialAllowanceAnnual)}/yr`,
+    `Gross Salary: S$${b.fmt(b.grossAnnual)}/yr (S$${b.fmt(b.grossMonthly)}/mo)`,
+    `Est. Employee CPF & Statutory Deductions: S$${b.fmt(b.totalDeductionsAnnual)}/yr`,
+    `Net Take-Home Pay: S$${b.fmt(b.netAnnual)}/yr (S$${b.fmt(b.netMonthly)}/month)`,
     `Joining Date: ${offer.joiningDate} | Location: ${offer.workLocation} | Ref: ${offer.referenceNo}`,
     "----------------------------------------------------------------",
   ].join("\n");
@@ -241,7 +241,7 @@ export function computeSalaryBreakup(annualCtcInput: string) {
     totalDeductionsAnnual,
     netAnnual,
     netMonthly: Math.round(netAnnual / 12),
-    fmt: (n: number) => n.toLocaleString("en-IN"),
+    fmt: (n: number) => n.toLocaleString("en-SG"),
   };
 }
 
@@ -876,7 +876,7 @@ export function OfferModule({
         customHeading: `Official Employment Offer Letter – ${approvedOffer.jobTitle}`,
         customBody: approvedOffer.filledTemplateText
           ? approvedOffer.filledTemplateText
-          : `Dear ${approvedOffer.candidateName},\n\nCongratulations! We are delighted to formally offer you the position of ${approvedOffer.jobTitle} at ${approvedOffer.companyName}.\n\nYour Annual CTC is ₹${approvedOffer.annualCtc} (${approvedOffer.ctcInWords}).\n\nYour official 3-Page Offer Letter has been approved by HR leadership and is attached. Please review the terms, conditions, and sign your acceptance in the candidate portal on or before ${approvedOffer.offerExpiryDate}.\n\nJoining Date: ${approvedOffer.joiningDate}\nWork Location: ${approvedOffer.workLocation}`,
+          : `Dear ${approvedOffer.candidateName},\n\nCongratulations! We are delighted to formally offer you the position of ${approvedOffer.jobTitle} at ${approvedOffer.companyName}.\n\nYour Annual CTC is S$${approvedOffer.annualCtc} (${approvedOffer.ctcInWords}).\n\nYour official 3-Page Offer Letter has been approved by HR leadership and is attached. Please review the terms, conditions, and sign your acceptance in the candidate portal on or before ${approvedOffer.offerExpiryDate}.\n\nJoining Date: ${approvedOffer.joiningDate}\nWork Location: ${approvedOffer.workLocation}`,
       });
 
       // 6. Trigger automatic download of the approved 3-page PDF
@@ -1165,7 +1165,7 @@ export function OfferModule({
 
                         <td className="py-3 px-3">
                           <span className="font-semibold text-ink text-xs">
-                            {existingOffer ? `₹ ${existingOffer.annualCtc}` : "—"}
+                            {existingOffer ? `S$ ${existingOffer.annualCtc}` : "—"}
                           </span>
                         </td>
 
@@ -1285,7 +1285,7 @@ export function OfferModule({
             <div className="rounded-xl border border-line bg-canvas/60 p-3.5 flex flex-wrap items-end gap-3">
               <div className="min-w-[180px] flex-1">
                 <label className="text-[10px] font-bold uppercase text-ink-muted block mb-1">
-                  Annual CTC (₹)
+                  Annual CTC (S$)
                 </label>
                 <input
                   type="text"
@@ -1326,7 +1326,7 @@ export function OfferModule({
                   const b = computeSalaryBreakup(activeOffer.annualCtc);
                   return (
                     <span className="font-semibold text-emerald-700">
-                      Gross: ₹{b.fmt(b.grossMonthly)}/mo • Net Take-Home: ₹{b.fmt(b.netMonthly)}/mo
+                      Gross: S${b.fmt(b.grossMonthly)}/mo • Net Take-Home: S${b.fmt(b.netMonthly)}/mo
                     </span>
                   );
                 })()}
@@ -1542,7 +1542,7 @@ export function OfferModule({
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div>
-                      <label className="text-[10px] uppercase font-bold text-ink-muted block mb-1">Annual CTC (₹)</label>
+                      <label className="text-[10px] uppercase font-bold text-ink-muted block mb-1">Annual CTC (S$)</label>
                       <input
                         type="text"
                         value={activeOffer.annualCtc}
@@ -1847,7 +1847,7 @@ export function OfferModule({
                       <div>
                         <h4 className="font-bold text-slate-900 text-xs">1. Compensation</h4>
                         <p className="text-xs leading-relaxed text-slate-700 mt-1">
-                          Your Annual Cost to Company (CTC) will be ₹
+                          Your Annual Cost to Company (CTC) will be S$
                           <DocInput
                             value={activeOffer.annualCtc}
                             onChange={(val) => setActiveOffer({ ...activeOffer, annualCtc: val })}
@@ -1874,16 +1874,16 @@ export function OfferModule({
                             <div className="mt-2.5 rounded-lg border border-slate-200 bg-slate-50/80 p-3 text-[11px] space-y-1.5">
                               <div className="grid grid-cols-3 font-bold text-slate-800 border-b border-slate-200 pb-1">
                                 <span>Component</span>
-                                <span className="text-right">Monthly (₹)</span>
-                                <span className="text-right">Annual (₹)</span>
+                                <span className="text-right">Monthly (S$)</span>
+                                <span className="text-right">Annual (S$)</span>
                               </div>
                               <div className="grid grid-cols-3 text-slate-700">
-                                <span>Basic Salary (40%)</span>
+                                <span>Base Salary (40%)</span>
                                 <span className="text-right tabular-nums">{b.fmt(Math.round(b.basicAnnual / 12))}</span>
                                 <span className="text-right tabular-nums">{b.fmt(b.basicAnnual)}</span>
                               </div>
                               <div className="grid grid-cols-3 text-slate-700">
-                                <span>HRA (20%)</span>
+                                <span>Housing / Transport Allowance (20%)</span>
                                 <span className="text-right tabular-nums">{b.fmt(Math.round(b.hraAnnual / 12))}</span>
                                 <span className="text-right tabular-nums">{b.fmt(b.hraAnnual)}</span>
                               </div>
@@ -1898,19 +1898,19 @@ export function OfferModule({
                                 <span className="text-right tabular-nums">{b.fmt(b.grossAnnual)}</span>
                               </div>
                               <div className="grid grid-cols-3 text-slate-600">
-                                <span>Employer PF + Gratuity</span>
+                                <span>Employer CPF Contribution</span>
                                 <span className="text-right tabular-nums">{b.fmt(Math.round((b.employerPfAnnual + b.gratuityAnnual) / 12))}</span>
                                 <span className="text-right tabular-nums">{b.fmt(b.employerPfAnnual + b.gratuityAnnual)}</span>
                               </div>
                               <div className="grid grid-cols-3 text-rose-700">
-                                <span>Deductions (Emp PF + PT + Est. TDS)</span>
+                                <span>Est. Employee CPF &amp; Statutory</span>
                                 <span className="text-right tabular-nums">-{b.fmt(Math.round(b.totalDeductionsAnnual / 12))}</span>
                                 <span className="text-right tabular-nums">-{b.fmt(b.totalDeductionsAnnual)}</span>
                               </div>
                               <div className="grid grid-cols-3 font-extrabold text-emerald-800 border-t border-slate-300 pt-1 text-xs">
                                 <span>Net Take-Home Pay</span>
-                                <span className="text-right tabular-nums">₹ {b.fmt(b.netMonthly)}</span>
-                                <span className="text-right tabular-nums">₹ {b.fmt(b.netAnnual)}</span>
+                                <span className="text-right tabular-nums">S$ {b.fmt(b.netMonthly)}</span>
+                                <span className="text-right tabular-nums">S$ {b.fmt(b.netAnnual)}</span>
                               </div>
                             </div>
                           );
