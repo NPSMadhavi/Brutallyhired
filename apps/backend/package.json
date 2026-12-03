@@ -7,6 +7,7 @@
     "dev": "tsx watch --env-file=../../.env src/index.ts",
     "build": "tsup",
     "start": "node --env-file=../../.env dist/index.js",
+    "start:production": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "tenant:create": "tsx --env-file=../../.env src/scripts/create-tenant.ts"
   },

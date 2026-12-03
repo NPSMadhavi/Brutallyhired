@@ -9,7 +9,7 @@ const optional = z
 
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  API_PORT: z.coerce.number().int().default(4000),
+  API_PORT: z.coerce.number().int().default(Number(process.env.PORT) || 4000),
   WEB_ORIGIN: z.string().url(),
   ADMIN_ORIGIN: z.string().url().default("http://localhost:5173"),
   API_ORIGIN: z.string().url(),

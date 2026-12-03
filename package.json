@@ -14,6 +14,7 @@
     "dev:candidate": "npm run dev --workspace=@verity/candidate-portal",
     "dev:admin": "npm run dev --workspace=@verity/admin-portal",
     "build": "npm run build --workspaces --if-present",
+    "deploy:plesk": "bash scripts/plesk-deploy.sh",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "db:generate": "npm run generate --workspace=@verity/db",
     "db:migrate": "npm run migrate:dev --workspace=@verity/db --",
