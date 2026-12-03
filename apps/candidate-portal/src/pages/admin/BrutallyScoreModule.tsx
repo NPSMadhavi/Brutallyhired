@@ -412,7 +412,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
     localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(screeningQuestions));
     localStorage.setItem("bh_global_screening_questions", JSON.stringify(screeningQuestions));
     const msg = `Saved ${screeningQuestions.length} screening questions for ${selectedJob.title}.`;
-    setQuestionsNotice(msg);
+    setQuestionsNotice("Saved");
     dispatchToast(msg, "success");
     setTimeout(() => setQuestionsNotice(""), 3000);
   };
@@ -423,7 +423,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
     localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(synced));
     localStorage.setItem("bh_global_screening_questions", JSON.stringify(synced));
     const msg = `Generated JD-based screening questions for ${selectedJob.title}.`;
-    setQuestionsNotice(msg);
+    setQuestionsNotice("Updated");
     dispatchToast(msg, "success");
     setTimeout(() => setQuestionsNotice(""), 3000);
   };
@@ -502,19 +502,14 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
     );
   };
 
-  const totalPoints = screeningQuestions.reduce((sum, q) => sum + (q.points || 0), 0);
-
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* ── MODULE HEADER WITH TOP ROLE SELECTOR ── */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">
             Talentra Score
           </h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            Configure per-role cutoffs and JD-based screening questions.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -536,27 +531,18 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
       </div>
 
       {/* ── SECTION 1: CLEAN SCORING & CUTOFF POLICY ── */}
-      <Card className="p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-line pb-4">
+      <Card className="space-y-5 p-6">
+        <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold text-ink">
-              Scoring &amp; Cutoff — {selectedJob.title}
-            </h2>
-            <p className="text-xs text-ink-muted">
-              Set minimum resume and screening test scores for this role.
-            </p>
+            <h2 className="text-base font-bold text-ink">Scoring cutoffs</h2>
           </div>
-          <span className="text-xs font-semibold text-ink-muted">
-            {selectedJob.experience || "Standard Experience"}
-            {(selectedJob as JobItem).compensationRange ? ` • ${(selectedJob as JobItem).compensationRange}` : ""}
-          </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="space-y-2 rounded-xl border border-line-soft bg-canvas/40 p-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="space-y-3 rounded-2xl border border-[#E6EEE9] bg-[#F7FAF8] p-5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-ink">Resume Review Threshold</span>
-              <span className="rounded-lg bg-white border border-line px-2.5 py-0.5 text-xs font-bold text-ink">
+              <span className="text-sm font-semibold text-ink">Resume review</span>
+              <span className="rounded-lg border border-[#E6EEE9] bg-white px-2.5 py-1 text-sm font-bold text-ink">
                 {resumeThreshold} / 100
               </span>
             </div>
@@ -569,15 +555,12 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               onChange={(e) => setResumeThreshold(Number(e.target.value))}
               className="w-full accent-brand cursor-pointer"
             />
-            <p className="text-[11px] text-ink-muted">
-              Applications below this score are flagged for human review.
-            </p>
           </div>
 
-          <div className="space-y-2 rounded-xl border border-line-soft bg-canvas/40 p-4">
+          <div className="space-y-3 rounded-2xl border border-[#DCEEEA] bg-[#F5FAF9] p-5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-ink">Screening Test Pass Cutoff</span>
-              <span className="rounded-lg bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-xs font-bold text-teal-800">
+              <span className="text-sm font-semibold text-ink">Screening pass</span>
+              <span className="rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-sm font-bold text-teal-800">
                 {screeningThreshold} / 100
               </span>
             </div>
@@ -590,16 +573,13 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               onChange={(e) => setScreeningThreshold(Number(e.target.value))}
               className="w-full accent-teal-600 cursor-pointer"
             />
-            <p className="text-[11px] text-ink-muted">
-              Minimum screening score required to advance to assessments &amp; interviews.
-            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-4 text-xs">
             <label className="flex items-center gap-2">
-              <span className="text-ink-muted font-medium">Deadline:</span>
+              <span className="font-medium text-ink-muted">Deadline</span>
               <select
                 value={screeningDeadlineDays}
                 onChange={(e) => setScreeningDeadlineDays(Number(e.target.value))}
@@ -620,12 +600,12 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                 onChange={(e) => setAutoShortlist(e.target.checked)}
                 className="h-4 w-4 rounded border-line text-brand focus:ring-brand cursor-pointer"
               />
-              <span className="font-semibold text-ink">Auto-advance on pass</span>
+              <span className="font-semibold text-ink">Auto-advance</span>
             </label>
           </div>
 
           <Button variant="primary" onClick={handleSaveRoleThresholds} className="text-xs font-bold">
-            Save Scoring Policy
+            Save cutoffs
           </Button>
         </div>
       </Card>
@@ -633,14 +613,9 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
       {/* ────────────────────────────────────────────────────────── */}
       {/* SECTION 2: SCREENING QUESTIONS                             */}
       {/* ────────────────────────────────────────────────────────── */}
-      <section className="space-y-4 pt-4 border-t border-line">
+      <section className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-0.5">
-            <h2 className="text-base font-bold text-ink">Candidate Screening Questions</h2>
-            <p className="text-xs text-ink-muted">
-              Universal candidate eligibility &amp; compensation questions (editable below).
-            </p>
-          </div>
+          <h2 className="text-base font-bold text-ink">Screening questions</h2>
 
           <div className="flex items-center gap-2">
             {questionsNotice && (
@@ -653,18 +628,19 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               variant="ghost"
               onClick={handleResetScreeningQuestions}
               className="flex items-center gap-1.5 text-xs font-semibold"
-              title="Reset to default screening questions list"
+              title="Reset questions"
+              aria-label="Reset questions"
             >
               <Sparkle size={13} className="text-brand" />
-              <span>Reset to Standard 5 Questions</span>
             </Button>
             <Button
               variant="ghost"
               onClick={handleAddScreeningQuestion}
               className="flex items-center gap-1.5 text-xs font-semibold"
+              title="Add question"
             >
               <Plus size={14} />
-              <span>Add Question</span>
+              <span>Add question</span>
             </Button>
             <Button
               variant="primary"
@@ -672,7 +648,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               className="flex items-center gap-1.5 text-xs font-bold"
             >
               <Check size={14} />
-              <span>Save Screening Questions</span>
+              <span>Save questions</span>
             </Button>
           </div>
         </div>
@@ -682,7 +658,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
           {screeningQuestions.map((q, index) => (
             <Card key={q.id} className="p-4 sm:p-5 border-line hover:border-line-2 transition-all">
               {/* Question Header */}
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2">
                   <span className="flex h-6 w-6 items-center justify-center rounded-md bg-teal-600 text-xs font-bold text-white">
                     #{index + 1}
@@ -717,7 +693,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
 
                 <div className="flex items-center gap-3 text-xs">
                   <div className="flex items-center gap-1">
-                    <span className="text-ink-muted text-[11px]">Weight / Points:</span>
+                    <span className="text-ink-muted text-[11px]">Points</span>
                     <input
                       type="number"
                       min="5"
@@ -747,7 +723,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                     type="button"
                     onClick={() => handleDeleteScreeningQuestion(q.id)}
                     className="text-ink-muted hover:text-rose-600 p-1 transition-colors"
-                    title="Delete question"
+                    title="Delete"
                   >
                     <Trash size={14} />
                   </button>
@@ -756,8 +732,8 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
 
               {/* Editable Question Prompt */}
               <div className="mt-3 space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                  Question Prompt (Directly Editable)
+                <label className="text-xs font-semibold text-ink-muted block">
+                  Question
                 </label>
                 <input
                   type="text"
@@ -774,9 +750,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                 return (
                 <div className="mt-3 grid gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                      Candidate Input Format / Placeholder
-                    </label>
+                    <label className="text-xs font-semibold text-ink-muted block">Placeholder</label>
                     <div className="flex items-center gap-2">
                       <input
                         type="text"
@@ -792,14 +766,12 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                   </div>
                   {isCurrentCtc ? (
                     <div className="sm:col-span-2 flex items-center rounded-xl border border-line bg-canvas/50 px-3.5 py-2 text-xs text-ink-muted">
-                      Informational compensation field — no max cap or ideal answer grading applied.
+                      Not scored
                     </div>
                   ) : (
                     <>
                       <div className="space-y-1.5">
-                        <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                          Expected / Ideal Answer
-                        </label>
+                        <label className="text-xs font-semibold text-ink-muted block">Expected answer</label>
                         <input
                           type="text"
                           value={q.expectedAnswer || ""}
@@ -811,9 +783,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                         />
                       </div>
                       <div className="space-y-1.5">
-                        <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                          Max Allowed Cap (Optional)
-                        </label>
+                        <label className="text-xs font-semibold text-ink-muted block">Max cap</label>
                         <div className="flex items-center gap-2">
                           <input
                             type="number"
@@ -846,9 +816,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               {q.type === "SHORT_ANSWER" && (
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                      Candidate Placeholder
-                    </label>
+                    <label className="text-xs font-semibold text-ink-muted block">Placeholder</label>
                     <input
                       type="text"
                       value={q.placeholder || ""}
@@ -860,9 +828,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                      Expected / Ideal Answer (Editable)
-                    </label>
+                    <label className="text-xs font-semibold text-ink-muted block">Expected answer</label>
                     <input
                       type="text"
                       value={q.expectedAnswer || ""}
@@ -879,9 +845,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               {/* Yes / No Preferred Answer Editor */}
               {q.type === "YES_NO" && (
                 <div className="mt-3 space-y-1.5">
-                  <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                    Preferred / Expected Answer (Click to select)
-                  </label>
+                  <label className="text-xs font-semibold text-ink-muted block">Preferred answer</label>
                   <div className="flex items-center gap-2">
                     {["Yes", "No"].map((choice) => {
                       const active = (q.expectedAnswer || "Yes").toLowerCase() === choice.toLowerCase();
@@ -908,9 +872,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               {q.type === "MCQ" && (
                 <div className="mt-3 space-y-2">
                   <div className="flex items-center justify-between">
-                    <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                      Options & Preferred Response (Click circle to set preferred answer)
-                    </label>
+                    <label className="text-xs font-semibold text-ink-muted block">Options</label>
                     <button
                       type="button"
                       onClick={() => handleAddOption(q.id)}
@@ -944,7 +906,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                                 ? "border-emerald-600 bg-emerald-600 text-white"
                                 : "border-line-2 bg-surface text-ink-muted hover:border-brand"
                             }`}
-                            title={isCorrect ? "Preferred Option" : "Click to set as preferred"}
+                            title={isCorrect ? "Preferred" : "Mark preferred"}
                           >
                             {isCorrect ? "✓" : String.fromCharCode(65 + optIdx)}
                           </button>
@@ -960,7 +922,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                               type="button"
                               onClick={() => handleRemoveOption(q.id, optIdx)}
                               className="text-ink-muted hover:text-rose-600 p-0.5"
-                              title="Remove option"
+                              title="Remove"
                             >
                               <X size={12} />
                             </button>
@@ -975,25 +937,6 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
           ))}
         </div>
 
-        {/* Global Save Footer */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-line bg-surface p-4 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-ink">
-              {screeningQuestions.length} Global Screening Questions Configured
-            </span>
-            <span className="text-ink-muted">• Asked to all candidates during the screening stage</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" onClick={handleResetScreeningQuestions} className="text-xs">
-              <Sparkle size={13} className="text-brand" />
-              <span>Reset Standard Questions</span>
-            </Button>
-            <Button variant="primary" onClick={handleSaveScreeningQuestions} className="text-xs">
-              <Check size={13} />
-              <span>Save Screening Questions</span>
-            </Button>
-          </div>
-        </div>
       </section>
     </div>
   );

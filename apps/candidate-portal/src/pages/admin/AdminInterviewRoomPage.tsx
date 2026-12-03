@@ -118,7 +118,7 @@ function CustomInterviewerStage({
     .toUpperCase();
 
   return (
-    <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 bg-[#F6F8F7]">
+    <div className="admin-portal flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 bg-[#F6F8F7]">
       {/* Left Column: Candidate Screen + Bottom Proctoring & Audit Log */}
       <div className="lg:col-span-9 flex flex-col gap-3 min-h-0">
         {/* Candidate Shared Screen Card */}
@@ -267,8 +267,8 @@ function CustomInterviewerStage({
             <button
               type="button"
               onClick={onToggleMic}
-              title={micMuted ? "Unmute microphone" : "Mute microphone"}
-              aria-label={micMuted ? "Unmute microphone" : "Mute microphone"}
+              title={micMuted ? "Unmute" : "Mute"}
+              aria-label={micMuted ? "Unmute" : "Mute"}
               className={`flex-1 flex items-center justify-center rounded-xl border py-2.5 transition-colors cursor-pointer ${
                 micMuted
                   ? "border-rose-300 bg-rose-50 text-rose-700"
@@ -295,8 +295,8 @@ function CustomInterviewerStage({
             <button
               type="button"
               onClick={onToggleCam}
-              title={camOff ? "Turn camera on" : "Turn camera off"}
-              aria-label={camOff ? "Turn camera on" : "Turn camera off"}
+              title={camOff ? "Camera on" : "Camera off"}
+              aria-label={camOff ? "Camera on" : "Camera off"}
               className={`flex-1 flex items-center justify-center rounded-xl border py-2.5 transition-colors cursor-pointer ${
                 camOff
                   ? "border-rose-300 bg-rose-50 text-rose-700"
@@ -784,7 +784,7 @@ export function AdminInterviewRoomPage() {
                 type="button"
                 onClick={() => setAlerts((prev) => prev.filter((item) => item.id !== a.id))}
                 className="text-slate-400 hover:text-slate-700 cursor-pointer"
-                title="Dismiss alert"
+                title="Dismiss"
               >
                 <X size={14} />
               </button>

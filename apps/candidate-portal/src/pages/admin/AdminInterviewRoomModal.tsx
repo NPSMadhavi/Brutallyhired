@@ -138,7 +138,7 @@ export function AdminInterviewRoomModal({
               type="button"
               onClick={onClose}
               className="rounded-lg p-1.5 text-ink-muted hover:bg-line hover:text-ink transition-colors cursor-pointer"
-              title="Close Interview Room"
+              title="Close"
             >
               <X size={18} />
             </button>

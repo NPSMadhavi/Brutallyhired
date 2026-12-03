@@ -297,10 +297,11 @@ export function OnboardingModule({
                         size="sm"
                         variant="ghost"
                         onClick={() => setSelectedCandidate(cand)}
-                        className="text-xs font-semibold inline-flex items-center gap-1 border border-line"
+                        aria-label={`View ${cand.name}`}
+                        title="View"
+                        className="!h-8 !w-8 !min-h-0 !px-0 border border-line"
                       >
-                        <Eye size={13} />
-                        <span>View</span>
+                        <Eye size={15} />
                       </Button>
                     </td>
                   </tr>
@@ -313,15 +314,20 @@ export function OnboardingModule({
         </>
       ) : (
         <div className="space-y-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
-            <div className="space-y-1">
-              <button
-                type="button"
-                onClick={() => setSelectedCandidate(null)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-ink transition-colors cursor-pointer"
-              >
-                <span>&larr; Back to Onboarded Candidates</span>
-              </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSelectedCandidate(null)}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand/40 hover:text-ink transition-colors cursor-pointer"
+              title="Go back"
+              aria-label="Go back"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M19 12H5" />
+                <path d="m12 19-7-7 7-7" />
+              </svg>
+            </button>
+            <div className="min-w-0 space-y-1">
               <h1 className="text-2xl font-bold tracking-tight text-ink">{selectedCandidate.name}</h1>
               <p className="text-xs text-ink-muted">{selectedCandidate.email}</p>
             </div>

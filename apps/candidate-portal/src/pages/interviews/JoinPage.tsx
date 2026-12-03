@@ -767,7 +767,7 @@ export function JoinPage() {
               <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
               <Shield size={16} className="text-brand" />
               <div>
-                <span className="text-xs font-bold text-ink block">BrutalAssessAI™ Round 3 Proctoring Active</span>
+                <span className="text-xs font-bold text-ink block">Talentra Assess AI Round 3 Proctoring Active</span>
                 <span className="text-[11px] text-ink-muted">
                   {r3PortMonitor.connected ? "Port Monitor 4899 Connected" : "Web Telemetry Active"} · {r3PortMonitor.displaysCount} Display · {r3PortMonitor.usbCount} USB Devices
                 </span>

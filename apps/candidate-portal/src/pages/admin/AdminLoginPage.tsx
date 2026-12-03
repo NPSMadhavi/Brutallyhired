@@ -88,7 +88,7 @@ export function AdminLoginPage({ onLoginSuccess }: AdminLoginPageProps) {
   };
 
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-canvas text-ink">
+    <div className="admin-portal flex min-h-screen flex-col justify-between bg-canvas text-ink">
       {/* Top Header */}
       <header className="border-b border-line bg-white/90 backdrop-blur px-6 py-4">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between">

@@ -112,7 +112,7 @@ export async function sendEmailNotification({
         heading = heading || `Interview Invitation: 3-Round Evaluation Process`;
         body =
           body ||
-          `Congratulations on passing the BrutalAssessAI™ examination! The engineering leadership team would love to meet you for the 3-round interview evaluation. Please book your slots and complete your practical assignments in the candidate portal.`;
+          `Congratulations on passing the Talentra Assess AI examination! The engineering leadership team would love to meet you for the 3-round interview evaluation. Please book your slots and complete your practical assignments in the candidate portal.`;
       }
       break;
 

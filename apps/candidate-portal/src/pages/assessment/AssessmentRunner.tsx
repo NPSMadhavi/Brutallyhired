@@ -160,7 +160,7 @@ export function AssessmentRunner({
           let target = sessions.find((s) => s.candidateId === candidateId || s.candidateName === candidateName);
           const auditEvent = {
             time: newReport.timestamp,
-            event: `[BrutalAssessAI Alert #${newIncidentNum}] ${description} (${source})`,
+            event: `[Talentra Assess AI Alert #${newIncidentNum}] ${description} (${source})`,
             tone: (newIncidentNum >= 5 ? "danger" : "warn") as any,
           };
           if (target) {
@@ -660,7 +660,7 @@ export function AssessmentRunner({
           )}
         </section>
 
-        {/* Sidebar: Navigation + BrutalAssessAI™ Real-Time Telemetry */}
+        {/* Sidebar: Navigation + Talentra Assess AI Real-Time Telemetry */}
         <aside className="flex flex-[1_1_280px] flex-col gap-4">
           <nav className="card flex flex-col gap-3" aria-label={t("assessment.questionNav")}>
             <div className="flex items-center justify-between">

@@ -112,12 +112,47 @@ function formatTime12h(timeStr: string): string {
   return `${h}:${m} ${ampm}`;
 }
 
+function formatLocalDateInput(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function formatSelectedDateHuman(dateStr: string): string {
   try {
     const [y, m, d] = dateStr.split("-").map(Number);
     if (!y || !m || !d) return dateStr;
     const dt = new Date(y, m - 1, d);
     return dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  } catch {
+    return dateStr;
+  }
+}
+
+function formatShortDate(dateStr: string): string {
+  try {
+    const [year, month, day] = dateStr.split("-").map(Number);
+    if (!year || !month || !day) return dateStr;
+    return new Date(year, month - 1, day).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  } catch {
+    return dateStr;
+  }
+}
+
+function formatSlotTime(time: string): string {
+  return formatTime12h(time).toLowerCase();
+}
+
+function formatSelectedDateHeading(dateStr: string): string {
+  try {
+    const [year, month, day] = dateStr.split("-").map(Number);
+    if (!year || !month || !day) return dateStr;
+    return new Date(year, month - 1, day).toLocaleDateString("en-GB", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
   } catch {
     return dateStr;
   }
@@ -262,17 +297,19 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
   // Selected Round Number (1, 2, 3)
   const [selectedRoundNum, setSelectedRoundNum] = useState<number>(0);
   const [weekOffset, setWeekOffset] = useState<number>(0);
-  const [fromDate, setFromDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [fromDate, setFromDate] = useState<string>(() => formatLocalDateInput(new Date()));
   const [toDate, setToDate] = useState<string>(() => {
     const d = new Date();
     d.setDate(d.getDate() + 6);
-    return d.toISOString().slice(0, 10);
+    return formatLocalDateInput(d);
   });
   const selectedRound = STANDARD_ROUNDS.find((r) => r.roundNumber === selectedRoundNum) || STANDARD_ROUNDS[0]!;
 
-  // Calendar State: default to November 2026 and 2026-11-25
-  const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date(2026, 10, 1));
-  const [selectedDate, setSelectedDate] = useState<string>("2026-11-25");
+  const [calendarMonth, setCalendarMonth] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [selectedDate, setSelectedDate] = useState<string>(() => formatLocalDateInput(new Date()));
 
   // Slots State
   const [slots, setSlots] = useState<InterviewSlotItem[]>(() => {
@@ -284,7 +321,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
       }
     } catch {}
 
-    const sampleDate = "2026-11-25";
+    const sampleDate = formatLocalDateInput(new Date());
     return [
       {
         id: "slot-sample-1",
@@ -685,13 +722,6 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
         setGenEmail(found.email);
       }
     }
-  };
-
-  // Save all slots to backend & database
-  const handleSaveSlots = async () => {
-    await syncSlots(slots);
-    setNotice(`Saved ${slots.length} interview slots to database across all rounds!`);
-    setTimeout(() => setNotice(""), 3500);
   };
 
   const buildSlotsForDate = (targetDate: string, existingForKeep: InterviewSlotItem[]) => {
@@ -1152,34 +1182,19 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
         <>
       {/* ── 1. HEADER matching Screenshot 9 ── */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px] font-display">Interview Slots</h1>
-          <p className="text-xs text-ink-muted mt-1">
-            Set your interview time windows and slot duration. Candidates choose directly from open slots.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {notice && (
-            <div className="flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-800 shadow-xs">
-              <Check size={14} />
-              <span>{notice}</span>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={handleSaveSlots}
-            className="flex items-center gap-1.5 rounded-xl bg-brand hover:opacity-90 text-white px-4 py-2 text-xs font-bold shadow-sm transition-all cursor-pointer"
-          >
-            <Check size={14} />
-            <span>Save All Slots</span>
-          </button>
-        </div>
+        <h1 className="text-[30px] font-semibold tracking-tight text-[#14211D] font-display">Interview Slots</h1>
+        {notice && (
+          <div className="flex items-center gap-2 rounded-xl border border-[#CFE5DB] bg-[#F0F8F4] px-4 py-2.5 text-sm font-semibold text-[#0F624D]">
+            <Check size={16} />
+            <span>{notice}</span>
+          </div>
+        )}
       </div>
 
       {/* ── 1B. WEEKLY CALENDAR + WAITING FOR SLOTS (Screenshot 9 Layout) ── */}
       {(() => {
         const today = new Date();
+        const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
         const dayOfWeek = today.getDay(); // 0=Sun..6=Sat
         const mondayDelta = (dayOfWeek === 0 ? -6 : 1 - dayOfWeek) + weekOffset * 7;
         const weekStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() + mondayDelta);
@@ -1195,12 +1210,13 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
             dayName: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"][i],
             dateNum: d.getDate(),
             isToday,
+            isPast: d < todayStart,
           };
         });
         const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 6);
         const fmtMonth = (dt: Date) =>
           dt.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-        const hours = [9, 10, 11, 12, 13, 14, 15, 16, 17];
+        const hours = [10, 11, 12, 13, 14, 15, 16, 17];
 
         const bookedCandidateIds = new Set(
           currentSlots
@@ -1214,20 +1230,20 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
         );
 
         return (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[330px_minmax(0,1fr)]">
             {/* Left: Admin Global Time-Window Slot Configurator */}
-            <Card className="lg:col-span-4 self-start p-4 space-y-3">
-              <div className="space-y-2.5">
+            <Card className="self-start space-y-4 rounded-2xl border-[#E1EAE6] p-5 lg:sticky lg:bottom-4">
+              <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-ink">Set Interview Timings</h2>
-                  <span className="rounded-full bg-[#E2F5EF] px-2.5 py-0.5 text-[10px] font-bold text-brand">
-                    Global Pool
+                  <h2 className="text-base font-semibold text-[#14211D]">Set interview timings</h2>
+                  <span className="rounded-full bg-[#EAF3EF] px-3 py-1 text-[11px] font-semibold text-[#0F624D]">
+                    Global pool
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-ink-muted block">From Date</label>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[#48564F]">From date</label>
                     <input
                       type="date"
                       value={fromDate}
@@ -1235,60 +1251,60 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                         setFromDate(e.target.value);
                         setSelectedDate(e.target.value);
                       }}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
+                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-ink-muted block">To Date</label>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[#48564F]">To date</label>
                     <input
                       type="date"
                       value={toDate}
                       onChange={(e) => setToDate(e.target.value)}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
+                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-ink-muted block">Start Time</label>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[#48564F]">Start time</label>
                     <input
                       type="time"
                       value={genStartTime}
                       onChange={(e) => setGenStartTime(e.target.value)}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
+                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-ink-muted block">End Time</label>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[#48564F]">End time</label>
                     <input
                       type="time"
                       value={genEndTime}
                       onChange={(e) => setGenEndTime(e.target.value)}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
+                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-ink-muted block">Slot Duration</label>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[#48564F]">Slot duration</label>
                     <select
                       value={genIntervalMinutes}
                       onChange={(e) => setGenIntervalMinutes(Number(e.target.value))}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none cursor-pointer"
+                      className="h-[42px] w-full cursor-pointer rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
                     >
                       <option value={30}>30 mins</option>
                       <option value={45}>45 mins</option>
                       <option value={60}>60 mins</option>
                     </select>
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-ink-muted block">Break Gap</label>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[#48564F]">Break gap</label>
                     <select
                       value={genBreakMinutes}
                       onChange={(e) => setGenBreakMinutes(Number(e.target.value))}
-                      className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none cursor-pointer"
+                      className="h-[42px] w-full cursor-pointer rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
                     >
                       <option value={0}>No gap</option>
                       <option value={10}>10 mins</option>
@@ -1298,7 +1314,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                   </div>
                 </div>
 
-                <div className="space-y-1.5 pt-0.5">
+                <div className="space-y-2 pt-1">
                   <button
                     type="button"
                     onClick={async () => {
@@ -1333,38 +1349,38 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                       setNotice(`Applied ${genStartTime}–${genEndTime} across ${rangeDates.length} day(s) (${created.length} slots).`);
                       setTimeout(() => setNotice(""), 4000);
                     }}
-                    className="w-full rounded-xl bg-brand hover:opacity-90 text-white px-3 py-2 text-xs font-bold shadow-xs transition-all cursor-pointer"
+                    className="w-full rounded-xl bg-[#0F624D] px-3 py-3 text-sm font-semibold text-white shadow-[0_5px_12px_rgba(15,98,77,0.18)] transition-all hover:bg-[#0B513F] cursor-pointer"
                   >
-                    Apply Availability (From → To)
+                    Apply availability ({formatShortDate(fromDate)} → {formatShortDate(toDate)})
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleGenerateSlotsByInterval()}
-                    className="w-full rounded-xl border border-line bg-white hover:border-brand hover:text-brand px-3 py-2 text-xs font-semibold text-ink transition-colors cursor-pointer"
+                    className="w-full rounded-xl border border-[#D8E3DE] bg-white px-3 py-2.5 text-sm font-semibold text-[#14211D] transition-colors hover:border-[#0F624D] hover:text-[#0F624D] cursor-pointer"
                   >
-                    Update Selected Date ({selectedDate})
+                    Update selected date ({formatShortDate(selectedDate)})
                   </button>
                 </div>
               </div>
 
-              <div className="border-t border-line pt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-muted">
+              <div className="border-t border-[#E7EEEA] pt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#687771]">
                 <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-brand" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#0F624D]" />
                   <span>Booked interview</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded border border-dashed border-indigo-400 bg-indigo-50" />
+                  <span className="h-2.5 w-2.5 rounded border border-dashed border-[#0F8067] bg-white" />
                   <span>Open slot (candidate selectable)</span>
                 </div>
               </div>
             </Card>
 
             {/* Right: Weekly Calendar Grid */}
-            <Card className="lg:col-span-8 p-5 space-y-4">
+            <Card className="min-w-0 space-y-4 rounded-2xl border-[#E1EAE6] p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Calendar size={16} className="text-ink-muted" />
-                  <span className="text-sm font-bold text-ink">
+                  <Calendar size={18} className="text-[#0F624D]" />
+                  <span className="text-base font-semibold text-[#14211D]">
                     {fmtMonth(weekStart)} – {fmtMonth(weekEnd)}
                   </span>
                 </div>
@@ -1372,7 +1388,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                   <button
                     type="button"
                     onClick={() => setWeekOffset((w) => w - 1)}
-                    className="rounded-lg border border-line bg-white p-1.5 text-ink-2 hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                    className="flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-[#D8E3DE] bg-white text-[#48564F] transition-colors hover:border-[#0F624D] hover:text-[#0F624D] cursor-pointer"
                     aria-label="Previous week"
                   >
                     <ChevronLeft size={14} />
@@ -1380,14 +1396,14 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                   <button
                     type="button"
                     onClick={() => setWeekOffset(0)}
-                    className="rounded-lg border border-line bg-white px-3 py-1 text-xs font-semibold text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                    className="h-[34px] rounded-xl border border-[#D8E3DE] bg-white px-3.5 text-sm font-medium text-[#687771] transition-colors hover:border-[#0F624D] hover:text-[#0F624D] cursor-pointer"
                   >
                     This week
                   </button>
                   <button
                     type="button"
                     onClick={() => setWeekOffset((w) => w + 1)}
-                    className="rounded-lg border border-line bg-white p-1.5 text-ink-2 hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                    className="flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-[#D8E3DE] bg-white text-[#48564F] transition-colors hover:border-[#0F624D] hover:text-[#0F624D] cursor-pointer"
                     aria-label="Next week"
                   >
                     <ChevronRight size={14} />
@@ -1396,24 +1412,24 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
               </div>
 
               <div className="overflow-x-auto">
-                <div className="min-w-[640px] border border-line rounded-xl overflow-hidden bg-white">
+                <div className="min-w-[900px] overflow-hidden rounded-xl border border-[#E2EAE6] bg-white">
                   {/* Day Header */}
-                  <div className="grid grid-cols-8 border-b border-line bg-canvas/40">
+                  <div className="grid grid-cols-8 border-b border-[#E2EAE6] bg-[#FBFCFB]">
                     <div className="p-2 text-[10px] font-semibold text-ink-muted" />
                     {weekDays.map((wd) => (
                       <div
                         key={wd.iso}
                         onClick={() => setSelectedDate(wd.iso)}
-                        className={`p-2.5 text-center border-l border-line cursor-pointer transition-colors ${
-                          wd.isToday ? "bg-[#E2F5EF]/60" : "hover:bg-canvas/70"
+                        className={`border-l border-[#E8EEEB] p-2.5 text-center transition-colors cursor-pointer ${
+                          wd.isToday ? "bg-[#EAF4F0]" : "hover:bg-[#F4F8F6]"
                         }`}
                       >
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                        <span className={`block text-[11px] font-semibold uppercase tracking-wide ${wd.isToday ? "text-[#0F624D]" : "text-[#75827D]"}`}>
                           {wd.dayName}
                         </span>
                         <span
-                          className={`mt-1 inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold tabular-nums ${
-                            wd.isToday ? "bg-brand text-white" : "text-ink"
+                          className={`mt-1 inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${
+                            wd.isToday ? "bg-[#0F624D] text-white" : "text-[#14211D]"
                           }`}
                         >
                           {wd.dateNum}
@@ -1428,8 +1444,8 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                       const hrLabel = hr === 12 ? "12 pm" : hr > 12 ? `${hr - 12} pm` : `${hr} am`;
                       const hrPrefix = `${pad(hr)}:`;
                       return (
-                        <div key={hr} className="grid grid-cols-8 min-h-[44px]">
-                          <div className="px-2 py-2 text-[10px] font-medium text-ink-muted text-right pr-2.5">
+                        <div key={hr} className="grid min-h-[58px] grid-cols-8">
+                          <div className="px-2 py-2 text-right pr-2.5 text-[11px] font-medium text-[#89958F]">
                             {hrLabel}
                           </div>
                           {weekDays.map((wd) => {
@@ -1449,7 +1465,12 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                             return (
                               <div
                                 key={`${wd.iso}-${hr}`}
-                                className="border-l border-line/60 p-1 space-y-1 bg-white"
+                                className={`space-y-1 border-l border-[#EDF1EF] p-1 ${
+                                  wd.isToday ? "bg-[#F4FAF7]" : wd.isPast ? "" : "bg-white"
+                                }`}
+                                style={wd.isPast ? {
+                                  backgroundImage: "repeating-linear-gradient(135deg, #F3F6F5 0px, #F3F6F5 5px, #FFFFFF 5px, #FFFFFF 10px)",
+                                } : undefined}
                               >
                                 {cellSlots.slice(0, 2).map((slot) => {
                                   const isBooked = slot.status === "BOOKED";
@@ -1462,19 +1483,19 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                                           ? openInterviewRoomInNewTab(slot)
                                           : setViewingSlot(slot)
                                       }
-                                      className={`w-full truncate rounded-md px-1.5 py-1 text-left text-[10px] font-semibold transition-all cursor-pointer flex items-center gap-1 ${
+                                      className={`flex min-h-[48px] w-full flex-col justify-center truncate rounded-xl px-2.5 py-1.5 text-left text-[11px] font-semibold transition-all cursor-pointer ${
                                         isBooked
-                                          ? "bg-brand text-white shadow-xs hover:opacity-90"
-                                          : "border border-dashed border-indigo-300 bg-indigo-50/70 text-indigo-700 hover:bg-indigo-100/70"
+                                          ? "bg-[#0F624D] text-white shadow-[0_3px_8px_rgba(15,98,77,0.18)] hover:bg-[#0B513F]"
+                                          : "border border-dashed border-[#8AB9AA] bg-white/90 text-[#28745F] hover:border-[#0F624D] hover:bg-[#F3FAF6]"
                                       }`}
                                       title={`${slot.startTime}-${slot.endTime} • ${slot.bookedCandidateName || slot.roundName}`}
                                     >
-                                      {isBooked && <Video size={10} className="shrink-0" />}
                                       <span className="truncate">
                                         {isBooked
-                                          ? slot.bookedCandidateName || "Booked"
-                                          : slot.startTime}
+                                          ? `${formatSlotTime(slot.startTime)} · ${slot.bookedCandidateName || "Booked"}`
+                                          : formatSlotTime(slot.startTime)}
                                       </span>
+                                      {isBooked && <span className="truncate text-[10px] font-medium text-white/75">Interview</span>}
                                     </button>
                                   );
                                 })}
@@ -1492,202 +1513,122 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
         );
       })()}
 
-      {/* ── 2. SELECTED DATE INTERVIEW SLOTS MANIPULATION TABLE ── */}
-      <div id="slot-generator-panel" className="rounded-2xl border border-line bg-white p-5 shadow-xs flex flex-col justify-between">
-          <div>
-            {/* Header: Title and Stats */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-line pb-3 mb-3">
-              <h3 className="text-xs font-bold text-ink">
-                Interview Slots for {formatSelectedDateHuman(selectedDate)} ({dateSlots.length} Slots)
-              </h3>
-              <div className="flex items-center gap-3 text-xs">
-                <span className="flex items-center gap-1 font-bold text-emerald-700 text-[11px]">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                  Open Slots: {selectedDateStats.available}
-                </span>
-                <span className="flex items-center gap-1 font-bold text-purple-700 text-[11px]">
-                  <span className="h-2 w-2 rounded-full bg-purple-500" />
-                  Booked: {selectedDateStats.booked}
-                </span>
-                <span className="flex items-center gap-1 font-bold text-slate-500 text-[11px]">
-                  <span className="h-2 w-2 rounded-full bg-slate-400" />
-                  Completed: {selectedDateStats.completed}
-                </span>
-              </div>
-            </div>
-
-            {/* Table */}
-            {dateSlots.length === 0 ? (
-              <div className="py-12 text-center text-xs text-ink-muted">
-                No slots configured for {selectedDate}. Use the generator to add slots!
-              </div>
-            ) : (
-              <div className="overflow-x-auto max-h-[340px] overflow-y-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 bg-white">
-                    <tr className="border-b border-line/60 text-[11px] font-bold text-ink-muted">
-                      <th className="py-2 pr-3">Time Slot</th>
-                      <th className="py-2 px-3">Slot Details (Candidate & Round)</th>
-                      <th className="py-2 px-3">Conducted By</th>
-                      <th className="py-2 px-3">Status</th>
-                      <th className="py-2 pl-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line/40">
-                    {dateSlots.map((slot) => {
-                      const completed = isSlotCompleted(slot);
-                      const isBooked = slot.status === "BOOKED";
-                      const isAvailable = slot.status === "AVAILABLE";
-                      const elapsed = isSlotElapsed(slot);
-
-                      return (
-                        <tr
-                          key={slot.id}
-                          className={`transition-colors ${
-                            isBooked ? "bg-purple-50/70" : "hover:bg-canvas/50"
-                          }`}
-                        >
-                          {/* Time Slot */}
-                          <td className="py-2.5 pr-3 font-bold text-ink whitespace-nowrap">
-                            <div>{formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}</div>
-                            <div className="text-[10px] font-normal text-ink-muted">{getMeetingModeLabel(slot.mode)}</div>
-                          </td>
-
-                          {/* Inline Slot Details (Candidate + Round + Job) */}
-                          <td className="py-2.5 px-3 text-ink">
-                            <div className="flex flex-col gap-0.5">
-                              {isBooked || completed ? (
-                                <>
-                                  <span className="font-bold text-xs text-ink">
-                                    {slot.bookedCandidateName || "Booked Candidate"}
-                                  </span>
-                                  {slot.bookedCandidateEmail && (
-                                    <span className="text-[10px] text-ink-muted truncate max-w-[160px]">
-                                      {slot.bookedCandidateEmail}
-                                    </span>
-                                  )}
-                                </>
-                              ) : (
-                                <span className="text-[11px] text-ink-muted italic">Open for any candidate</span>
-                              )}
-                              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                                <span className="rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
-                                  {slot.roundNumber === 0 ? "All Rounds" : `Round ${slot.roundNumber}`}
-                                </span>
-                                <span className="text-[10px] text-ink-muted truncate max-w-[120px]">
-                                  {slot.jobTitle}
-                                </span>
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* Conducted By / Host */}
-                          <td className="py-2.5 px-3 text-ink whitespace-nowrap">
-                            <span className="flex items-center gap-1">
-                              <User size={12} className="text-ink-muted" />
-                              <span className="truncate max-w-[110px]" title={slot.conductedByName || slot.interviewerName}>
-                                {slot.conductedByName || slot.interviewerName}
-                              </span>
-                            </span>
-                          </td>
-
-                          {/* Status */}
-                          <td className="py-2.5 px-3 whitespace-nowrap">
-                            {completed ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">
-                                <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
-                                Completed
-                              </span>
-                            ) : isBooked ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700">
-                                <span className="h-1.5 w-1.5 rounded-full bg-purple-600" />
-                                Booked
-                              </span>
-                            ) : elapsed ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
-                                <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                                Overdue
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
-                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                Available
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Actions */}
-                          <td className="py-2.5 pl-3 text-right whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {/* Join & Conduct Interview (for booked video slots) */}
-                              {isBooked && slot.mode !== "OFFLINE" && (
-                                <button
-                                  type="button"
-                                  onClick={() => openInterviewRoomInNewTab(slot)}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1 text-[10px] font-bold transition-colors cursor-pointer"
-                                  title={`Join as ${activeInterviewer.name}`}
-                                >
-                                  <Video size={11} />
-                                  <span>Join</span>
-                                </button>
-                              )}
-
-                              {/* Eye icon to view details */}
-                              <button
-                                type="button"
-                                onClick={() => setViewingSlot(slot)}
-                                className="p-1 rounded hover:bg-line text-ink-muted hover:text-indigo-600 transition-colors cursor-pointer"
-                                title="View Details"
-                              >
-                                <Eye size={13} />
-                              </button>
-
-                              {/* Book Candidate (if available and not elapsed) */}
-                              {isAvailable && !elapsed && (
-                                <button
-                                  type="button"
-                                  onClick={() => setBookingSlot(slot)}
-                                  className="p-1 rounded hover:bg-line text-ink-muted hover:text-indigo-600 transition-colors cursor-pointer"
-                                  title="Book Candidate"
-                                >
-                                  <EditIcon size={13} />
-                                </button>
-                              )}
-
-                              {/* Reschedule Button if booked */}
-                              {isBooked && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenReschedule(slot)}
-                                  className="p-1 rounded hover:bg-indigo-50 text-ink-muted hover:text-indigo-600 transition-colors cursor-pointer"
-                                  title="Reschedule Interview"
-                                >
-                                  <CalendarSync size={13} />
-                                </button>
-                              )}
-
-                              {/* Trash icon */}
-                              {!isBooked && (
-                                <button
-                                  type="button"
-                                  onClick={() => setDeletingSlot(slot)}
-                                  className="p-1 rounded hover:bg-rose-50 text-ink-muted hover:text-rose-600 transition-colors cursor-pointer"
-                                  title="Delete Slot"
-                                >
-                                  <Trash size={13} />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+      <Card id="slot-generator-panel" className="rounded-2xl border-[#E1EAE6] p-5 shadow-[0_1px_3px_rgba(16,39,30,0.04)]">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h3 className="text-base font-semibold text-[#14211D]">
+            Interview slots for {formatSelectedDateHeading(selectedDate)} <span className="font-normal text-[#687771]">({dateSlots.length} slots)</span>
+          </h3>
+          <div className="flex flex-wrap items-center gap-4 text-xs font-semibold">
+            <span className="flex items-center gap-1.5 text-[#28745F]">
+              <span className="h-2.5 w-2.5 rounded-full border border-dashed border-[#0F8067]" />
+              Open: {selectedDateStats.available}
+            </span>
+            <span className="flex items-center gap-1.5 text-[#14211D]">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#0F624D]" />
+              Booked: {selectedDateStats.booked}
+            </span>
+            <span className="flex items-center gap-1.5 text-[#687771]">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#77847E]" />
+              Completed: {selectedDateStats.completed}
+            </span>
           </div>
-      </div>
+        </div>
+
+        {dateSlots.length === 0 ? (
+          <div className="rounded-xl bg-[#F6F9F7] py-10 text-center text-sm text-[#687771]">
+            No slots configured for {formatShortDate(selectedDate)}. Apply availability to add slots.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+            {dateSlots.map((slot) => {
+              const completed = isSlotCompleted(slot);
+              const isBooked = slot.status === "BOOKED";
+              const isAvailable = slot.status === "AVAILABLE";
+              const elapsed = isSlotElapsed(slot);
+              const isOpen = isAvailable && !elapsed;
+              const cardClass = isBooked
+                ? "border-[#0F624D] bg-[#0F624D] text-white"
+                : completed
+                  ? "border-[#E1E9E5] bg-[#F3F7F5] text-[#48564F]"
+                  : elapsed
+                    ? "border-rose-200 bg-rose-50 text-rose-800"
+                    : "border-dashed border-[#82B4A3] bg-white text-[#14211D]";
+
+              return (
+                <div
+                  key={slot.id}
+                  className={`flex min-h-[72px] items-center gap-2 rounded-2xl border px-3.5 py-2.5 transition-all hover:-translate-y-0.5 hover:shadow-[0_4px_12px_rgba(16,39,30,0.08)] ${cardClass}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isOpen) setBookingSlot(slot);
+                      else setViewingSlot(slot);
+                    }}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <span className="block truncate text-[15px] font-semibold">
+                      {formatSlotTime(slot.startTime)} – {formatSlotTime(slot.endTime)}
+                    </span>
+                    <span className={`mt-0.5 block truncate text-sm ${isBooked ? "text-white/80" : completed || elapsed ? "text-current/75" : "text-[#687771]"}`}>
+                      {isBooked
+                        ? `${slot.bookedCandidateName || "Booked"} · ${slot.roundNumber === 0 ? "Interview" : slot.roundName.replace(/^Round \d+:\s*/i, "")}`
+                        : completed
+                          ? `${slot.bookedCandidateName || "Interview"} · Completed`
+                          : elapsed
+                            ? "Overdue"
+                            : "Open"}
+                    </span>
+                  </button>
+
+                  {isBooked && slot.mode !== "OFFLINE" && (
+                    <button
+                      type="button"
+                      onClick={() => openInterviewRoomInNewTab(slot)}
+                      title="Join interview"
+                      aria-label={`Join interview with ${slot.bookedCandidateName || "candidate"}`}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+                    >
+                      <Video size={16} />
+                    </button>
+                  )}
+                  {isBooked && (
+                    <button
+                      type="button"
+                      onClick={() => setViewingSlot(slot)}
+                      className="shrink-0 rounded-lg px-1.5 py-1 text-sm font-semibold text-white transition-colors hover:bg-white/15"
+                    >
+                      View
+                    </button>
+                  )}
+                  {!isBooked && (
+                    <button
+                      type="button"
+                      onClick={() => setDeletingSlot(slot)}
+                      title="Delete slot"
+                      aria-label={`Delete ${formatSlotTime(slot.startTime)} slot`}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#687771] transition-colors hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash size={15} />
+                    </button>
+                  )}
+                  {completed && (
+                    <button
+                      type="button"
+                      onClick={() => setViewingSlot(slot)}
+                      title="View slot"
+                      aria-label="View completed slot"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#687771] transition-colors hover:bg-white hover:text-[#0F624D]"
+                    >
+                      <Eye size={15} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
 
         </>
       )}

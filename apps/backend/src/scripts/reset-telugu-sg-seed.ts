@@ -205,7 +205,7 @@ async function main() {
     await prisma.candidateProfile.upsert({
       where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
       update: {
-        firstName: c.name.split(" ")[0],
+        firstName: c.name.split(" ")[0] || "Candidate",
         lastName: c.name.split(" ").slice(1).join(" "),
         phone: c.phone,
         city: c.city,
@@ -213,7 +213,7 @@ async function main() {
       create: {
         userId: user.id,
         tenantId: tenant.id,
-        firstName: c.name.split(" ")[0],
+        firstName: c.name.split(" ")[0] || "Candidate",
         lastName: c.name.split(" ").slice(1).join(" "),
         phone: c.phone,
         city: c.city,

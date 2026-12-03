@@ -885,7 +885,7 @@ export function InterviewPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-200/60 pb-3">
                   <div>
                     <span className="text-[11px] font-bold uppercase tracking-wider text-teal-800">
-                      BrutalAssessAI™ Technical Rubric Result
+                      Talentra Assess AI Technical Rubric Result
                     </span>
                     <h3 className="text-lg font-bold text-teal-950 mt-0.5">
                       Verdict: {evaluation.verdict}

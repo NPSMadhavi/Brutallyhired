@@ -2190,14 +2190,93 @@ function getAdminStateFilePath(tenantSlug: string): string {
 export const getSharedAdminState = ah(async (req, res) => {
   const slug = String(req.params.slug || "demo");
   const filePath = getAdminStateFilePath(slug);
+  let data: Record<string, unknown> = {};
   try {
     const raw = await fs.readFile(filePath, "utf8");
-    const data = JSON.parse(raw);
-    return res.json({ ok: true, data });
+    data = (JSON.parse(raw) || {}) as Record<string, unknown>;
   } catch {
     // file may not exist yet
   }
-  return res.json({ ok: true, data: {} });
+
+  const hasApps = Array.isArray(data.bh_admin_applications) && data.bh_admin_applications.length > 0;
+  const hasJobs = Array.isArray(data.bh_admin_jobs) && data.bh_admin_jobs.length > 0;
+
+  if (!hasApps || !hasJobs) {
+    try {
+      const tenant =
+        (await prisma.tenant.findFirst({ where: { slug } })) ??
+        (await prisma.tenant.findFirst());
+      if (tenant) {
+        if (!hasJobs) {
+          const dbJobs = await prisma.job.findMany({
+            where: { tenantId: tenant.id },
+            include: { _count: { select: { applications: true } } },
+            orderBy: { createdAt: "desc" },
+          });
+          if (dbJobs.length > 0) {
+            data.bh_admin_jobs = dbJobs.map((j) => ({
+              id: j.id,
+              externalRef: j.externalRef,
+              title: j.title,
+              department: j.department || "Engineering",
+              location: j.location,
+              experience: j.experienceText || "",
+              keywords: "",
+              workplaceType: j.workplaceType || "HYBRID",
+              status: j.status,
+              description: j.summary,
+              applicantCount: j._count.applications,
+              jdVersion: j.version,
+            }));
+          }
+        }
+        if (!hasApps) {
+          const dbApps = await prisma.application.findMany({
+            where: { tenantId: tenant.id },
+            include: {
+              user: { include: { profiles: { where: { tenantId: tenant.id }, take: 1 } } },
+              job: true,
+              scores: { orderBy: { createdAt: "desc" }, take: 1 },
+            },
+            orderBy: { createdAt: "desc" },
+          });
+          if (dbApps.length > 0) {
+            data.bh_admin_applications = dbApps.map((a) => {
+              const prof = a.user.profiles[0];
+              const sr = (a.screeningResult || {}) as Record<string, unknown>;
+              const scoreVal = a.scores[0]?.total ?? (typeof sr.score === "number" ? sr.score : 80);
+              return {
+                id: a.id,
+                reference: a.reference,
+                candidateName:
+                  a.user.displayName ||
+                  [prof?.firstName, prof?.lastName].filter(Boolean).join(" ") ||
+                  a.user.email,
+                email: a.user.email,
+                phone: prof?.phone || "",
+                city: prof?.city || "Singapore",
+                jobId: a.jobId,
+                jobTitle: a.job.title,
+                department: a.job.department || "Engineering",
+                stage: a.stage,
+                score: Math.round(Number(scoreVal) || 0),
+                resumeAiSuitable: sr.suitable !== false,
+                resumeAiSummary: typeof sr.summary === "string" ? sr.summary : "",
+                resumeMatchedSkills: Array.isArray(sr.matchedSkills) ? sr.matchedSkills : [],
+                resumeMissingSkills: Array.isArray(sr.missingSkills) ? sr.missingSkills : [],
+                submittedAt: (a.submittedAt || a.createdAt).toISOString(),
+                notes: typeof sr.summary === "string" ? sr.summary : "",
+              };
+            });
+          }
+        }
+      }
+    } catch (e) {
+      logger.warn({ e }, "Failed hydrating admin state from PostgreSQL");
+    }
+  }
+
+  return res.json({ ok: true, data });
 });
 
 export const saveSharedAdminState = ah(async (req, res) => {

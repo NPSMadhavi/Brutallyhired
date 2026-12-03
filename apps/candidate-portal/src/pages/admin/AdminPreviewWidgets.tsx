@@ -158,7 +158,7 @@ export function AdminCommandHeader({
   }, [now]);
 
   return (
-    <div className="sticky top-0 z-30 -mx-4 sm:-mx-6 lg:-mx-8 -mt-4 sm:-mt-6 lg:-mt-8 mb-4 sm:mb-6 flex items-center gap-2 sm:gap-3 border-b border-line bg-[#F5F7F6]/85 px-4 sm:px-6 lg:px-8 py-2.5 backdrop-blur">
+    <div className="relative z-50 -mx-4 sm:-mx-6 lg:-mx-7 -mt-1 flex shrink-0 items-center gap-2 sm:gap-3 border-b border-line bg-[#F5F7F6] px-4 sm:px-6 lg:px-7 py-2">
       <div className="relative flex-1 min-w-0 max-w-[440px]">
         <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
         <input
@@ -225,7 +225,7 @@ export function AdminCommandHeader({
           >
             <Bell size={17} />
             {unreadCount > 0 && (
-              <span className="live-dot absolute right-2 top-2 h-2 w-2 rounded-full bg-[#E5484D] text-[#E5484D]" />
+              <span className="live-dot absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#E5484D] text-[#E5484D]" />
             )}
           </button>
 

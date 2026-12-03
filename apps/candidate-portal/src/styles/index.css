@@ -17,6 +17,15 @@
     overflow-x: hidden;
   }
 
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
+  }
+
   body {
     @apply font-sans text-ink;
     max-width: 100%;
@@ -48,6 +57,35 @@
   .page {
     @apply mx-auto w-full max-w-page px-5 md:px-8;
   }
+
+}
+
+.admin-portal .border-t {
+  border-top-color: transparent;
+}
+
+.admin-portal .border-b {
+  border-bottom-color: transparent;
+}
+
+.admin-portal .divide-y > :not([hidden]) ~ :not([hidden]) {
+  border-top-color: transparent;
+}
+
+.admin-portal hr {
+  display: none;
+}
+
+.admin-portal .assessment-subnav {
+  border-bottom-color: #e2ebe6;
+}
+
+.admin-portal .assessment-subnav > button.border-b-2.border-brand {
+  border-bottom-color: #0f624d;
+}
+
+.admin-portal .assessment-rounds-studio .assessment-divider {
+  border-color: #e2ebe6;
 }
 
 /* Journey track connector lines */
@@ -174,7 +212,7 @@
   animation-delay: var(--d, 0ms);
 }
 
-.live-dot {
+.live-dot:not(.absolute) {
   position: relative;
 }
 

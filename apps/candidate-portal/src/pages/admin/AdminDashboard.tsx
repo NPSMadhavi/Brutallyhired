@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { Card, Fact, Pill, SectionTitle } from "@/components/ui/Card";
-import { Spinner } from "@/components/ui/feedback";
+import { Modal, Spinner } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { WordRichTextEditor } from "@/components/ui/WordRichTextEditor";
 import {
@@ -13,6 +13,7 @@ import {
   Briefcase,
   Calendar,
   Check,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
@@ -29,8 +30,8 @@ import {
   Monitor,
   Pin,
   Plus,
+  Pencil,
   Search,
-  Settings,
   Share,
   Shield,
   Sparkle,
@@ -196,7 +197,7 @@ interface AssessmentSessionItem {
 const REJECTION_REASONS = [
   { id: "SCORE_BELOW_POLICY", label: "BrutalEngine™ score did not meet policy cutoff" },
   { id: "SCREENING_DEADLINE_EXPIRED", label: "Screening questions 3-day deadline expired" },
-  { id: "ASSESSMENT_FAILED", label: "BrutalAssessAI™ assessment failed / proctoring violations" },
+  { id: "ASSESSMENT_FAILED", label: "Talentra Assess AI assessment failed / proctoring violations" },
   { id: "INTERVIEW_NOT_PASSED", label: "Interview rounds did not pass panel evaluation" },
   { id: "CANDIDATE_WITHDREW", label: "Candidate withdrew or accepted another offer" },
   { id: "HR_OVERRIDE", label: "HR administrative override / profile mismatch" },
@@ -361,17 +362,21 @@ function AdminSubPage({
 }) {
   if (!open) return null;
   return (
-    <div className="rise space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
-        <div className="space-y-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-ink transition-colors cursor-pointer"
-          >
-            <span>&larr; Back</span>
-            <kbd className="rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">Esc</kbd>
-          </button>
+    <div className="rise space-y-4">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onClose}
+          title="Go back"
+          aria-label="Go back"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand/40 hover:text-ink transition-colors cursor-pointer"
+        >
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M19 12H5" />
+            <path d="m12 19-7-7 7-7" />
+          </svg>
+        </button>
+        <div className="min-w-0 space-y-1.5">
           {title && <h1 className="text-2xl font-bold tracking-tight text-ink">{title}</h1>}
           {subtitle && <p className="text-xs text-ink-muted">{subtitle}</p>}
         </div>
@@ -434,6 +439,8 @@ export function AdminDashboard() {
   });
 
   const [candidateJobFilter, setCandidateJobFilter] = useState("ALL");
+  const [candPage, setCandPage] = useState(1);
+  const [jobsPage, setJobsPage] = useState(1);
 
   const [interviews, setInterviews] = useState<InterviewItem[]>(() => {
     const saved = localStorage.getItem("bh_admin_interviews");
@@ -563,7 +570,7 @@ export function AdminDashboard() {
     } catch { }
 
     if (slots.length === 0) {
-      showFeedback("No available slots in Interview Slots module. Please create Round 1 slots in Interview Slots first.");
+      showFeedback("No available slots in Interview Slots module. Please create Round 1 slots in Interview Slots first.", "error");
       return;
     }
 
@@ -636,7 +643,7 @@ export function AdminDashboard() {
           screeningSentAt: sentAtIso,
           screeningExpiresAt: expiresAtIso,
           lastScreeningReminderAt: sentAtIso,
-          notes: `Screening test (${questions.length} Brutally Score questions, ${expiryDays}-day deadline) emailed to candidate.`,
+          notes: `Screening test (${questions.length} Talentra Score questions, ${expiryDays}-day deadline) emailed to candidate.`,
         }
         : a
     );
@@ -1046,7 +1053,7 @@ export function AdminDashboard() {
         items.push({
           id: `newapp-${app.id}`,
           title: `New application: ${app.candidateName || app.email}`,
-          detail: `${app.jobTitle} • BrutalScore ${app.score}/100`,
+          detail: `${app.jobTitle} • Talentra Score ${app.score}/100`,
           time: formatAppliedTime(app.submittedAt),
           tone: "info",
           targetTab: "candidates",
@@ -1096,7 +1103,6 @@ export function AdminDashboard() {
   const [actionFeedback, setActionFeedback] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const showFeedback = (msg: string, type: "success" | "error" = "success") => {
     setActionFeedback({ message: msg, type });
-    setTimeout(() => setActionFeedback(null), 4000);
   };
 
   useEffect(() => {
@@ -1118,7 +1124,7 @@ export function AdminDashboard() {
     return nums.length > 0 ? Math.max(...nums) : undefined;
   };
 
-  // Bottom-screen alert after creating a job to verify auto-generated screening questions in Brutally Score
+  // Bottom-screen alert after creating a job to verify auto-generated screening questions in Talentra Score
   const [screeningAlertJob, setScreeningAlertJob] = useState<{ id: string; title: string; count: number } | null>(null);
   const autoGenerateScreeningQuestionsForJob = (job: JobItem) => {
     const merged = buildRoleScreeningQuestions(job);
@@ -1186,6 +1192,7 @@ export function AdminDashboard() {
 
   useEffect(() => {
     if (!sharedHydrated) return;
+    if (jobs.length === 0 && applications.length === 0 && interviews.length === 0) return;
     const timer = window.setTimeout(() => {
       void pushSharedAdminState(tenant.slug, {
         bh_admin_jobs: jobs,
@@ -1653,18 +1660,22 @@ export function AdminDashboard() {
 
   const [assessmentSessions, setAssessmentSessions] = useState<AssessmentSessionItem[]>(() => {
     const saved = localStorage.getItem("bh_assessment_sessions");
+    const legacyNames = new Set(["praveen Nobi", "Rahul Sharma", "Sneha Iyer", "Priya Nair", "Aditya Kumar"]);
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const cleaned = parsed.filter((s: any) => !legacyNames.has(s?.candidateName));
+          if (cleaned.length > 0) return cleaned;
+        }
       } catch { }
     }
     return [
       {
         id: "assess-praveen",
         candidateId: "cmwssnj7e0003vnvsanhlfhqg",
-        candidateName: "praveen Nobi",
-        jobTitle: "Ai Ml",
+        candidateName: "Divya Srikanth Chowdary",
+        jobTitle: "Senior Machine Learning Engineer",
         assessmentTitle: "Technical Assessment (Proctored)",
         mode: "HIGHER_ASSURANCE",
         invitedAt: "Today",
@@ -1697,8 +1708,8 @@ export function AdminDashboard() {
       {
         id: "assess-1",
         candidateId: "app-101",
-        candidateName: "Rahul Sharma",
-        jobTitle: "Software Developer",
+        candidateName: "Venkatesh Babu Naidu",
+        jobTitle: "Senior Machine Learning Engineer",
         assessmentTitle: "Senior Full-Stack & Architecture Challenge",
         mode: "STANDARD",
         invitedAt: "Yesterday",
@@ -1733,8 +1744,8 @@ export function AdminDashboard() {
       {
         id: "assess-2",
         candidateId: "app-106",
-        candidateName: "Sneha Iyer",
-        jobTitle: "AI Product Manager",
+        candidateName: "Anusha Devi Varma",
+        jobTitle: "Senior Software Developer",
         assessmentTitle: "AI Strategy & Rubric Assessment",
         mode: "STANDARD",
         invitedAt: "1 day ago",
@@ -1769,8 +1780,8 @@ export function AdminDashboard() {
       {
         id: "assess-3",
         candidateId: "app-102",
-        candidateName: "Priya Nair",
-        jobTitle: "Software Developer",
+        candidateName: "Lakshmi Narayana Rao",
+        jobTitle: "Senior Software Developer",
         assessmentTitle: "Distributed Systems & DB Design Quiz",
         mode: "STANDARD",
         invitedAt: "2 days ago",
@@ -1806,8 +1817,8 @@ export function AdminDashboard() {
       {
         id: "assess-4",
         candidateId: "app-103",
-        candidateName: "Aditya Kumar",
-        jobTitle: "Software Developer",
+        candidateName: "Sai Kiran Reddy",
+        jobTitle: "Senior Machine Learning Engineer",
         assessmentTitle: "Senior Full-Stack & Architecture Challenge",
         mode: "HIGHER_ASSURANCE",
         invitedAt: "3 hours ago",
@@ -1920,11 +1931,11 @@ export function AdminDashboard() {
 
   // Settings State
   const [brandHex, setBrandHex] = useState(tenant.brandColor || "#094c3c");
-  // Screening Cutoff Threshold dynamically read from Brutally Score module
+  // Screening Cutoff Threshold dynamically read from Talentra Score module
   const [threshold, setThreshold] = useState<number>(() => getScreeningCutoffThreshold());
   const [settingsSaved, setSettingsSaved] = useState(false);
 
-  // Sync threshold whenever Brutally Score module updates or active job changes
+  // Sync threshold whenever Talentra Score module updates or active job changes
   useEffect(() => {
     const activeJob = candidateJobFilter !== "ALL" ? jobs.find((j) => j.title === candidateJobFilter) : undefined;
     const updateThreshold = () => {
@@ -2202,12 +2213,12 @@ export function AdminDashboard() {
         setNewJobWorkplace("HYBRID");
         setNewJobDesc("");
         setGenerateError("");
-        showFeedback(`Job opening "${item.title}" published successfully.`);
       },
     });
   };
 
   const handleOpenEditJob = (job: JobItem) => {
+    setViewJobModal(null);
     setEditingJob(job);
     setEditJobTitle(job.title);
     setEditJobDept(job.department || "Technology");
@@ -2545,7 +2556,6 @@ export function AdminDashboard() {
   const [currentPasswordInput, setCurrentPasswordInput] = useState("");
   const [newPasswordInput, setNewPasswordInput] = useState("");
   const [confirmPasswordInput, setConfirmPasswordInput] = useState("");
-  const [passwordMsg, setPasswordMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
   const closeAllSubPages = useCallback(() => {
     setViewingResumeApp(null);
@@ -2627,7 +2637,6 @@ export function AdminDashboard() {
 
   const handleChangeOwnPassword = (e: React.FormEvent) => {
     e.preventDefault();
-    setPasswordMsg(null);
     const emailKey = loggedInAdmin.email.trim().toLowerCase();
     const defaultPwd = (
       import.meta.env.VITE_ADMIN_PASSWORD ||
@@ -2644,15 +2653,15 @@ export function AdminDashboard() {
     const activePwd = typeof pwdsMap[emailKey] === "string" ? pwdsMap[emailKey] : defaultPwd;
 
     if (!currentPasswordInput || currentPasswordInput !== activePwd) {
-      setPasswordMsg({ tone: "err", text: "Current password is incorrect." });
+      showFeedback("Current password is incorrect.", "error");
       return;
     }
     if (newPasswordInput.length < 6) {
-      setPasswordMsg({ tone: "err", text: "New password must be at least 6 characters long." });
+      showFeedback("New password must be at least 6 characters long.", "error");
       return;
     }
     if (newPasswordInput !== confirmPasswordInput) {
-      setPasswordMsg({ tone: "err", text: "New password and confirmation do not match." });
+      showFeedback("New password and confirmation do not match.", "error");
       return;
     }
 
@@ -2661,16 +2670,16 @@ export function AdminDashboard() {
     setCurrentPasswordInput("");
     setNewPasswordInput("");
     setConfirmPasswordInput("");
-    setPasswordMsg({ tone: "ok", text: "✓ Password updated successfully! Use your new password next time you sign in." });
+    showFeedback("Password updated successfully. Use your new password next time you sign in.");
   };
 
   const requestDeleteStaff = (member: StaffItem) => {
     if (loggedInAdmin.role !== "ADMIN") {
-      showFeedback("Only an Admin can remove team members.");
+      showFeedback("Only an Admin can remove team members.", "error");
       return;
     }
     if (member.email.trim().toLowerCase() === loggedInAdmin.email.trim().toLowerCase()) {
-      showFeedback("You cannot remove your own account.");
+      showFeedback("You cannot remove your own account.", "error");
       return;
     }
     setConfirmDialog({
@@ -2743,14 +2752,13 @@ export function AdminDashboard() {
       addCandOpen ||
       editingCandidate ||
       round2SlotModalOpen ||
-      confirmDialog?.open ||
       scheduleModalOpen ||
       offerModalOpen ||
       previewEmailModal
   );
 
   return (
-    <div className="flex h-screen overflow-hidden bg-canvas text-ink">
+    <div className="admin-portal flex h-screen overflow-hidden bg-canvas text-ink">
       {/* Left Sidebar Navigation (Desktop) */}
       <div className="hidden lg:flex relative h-screen shrink-0 z-40">
         <aside
@@ -2911,8 +2919,8 @@ export function AdminDashboard() {
       </div>
 
       {/* Main Content Area */}
-      <main className="flex-1 min-w-0 h-screen overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 space-y-6 lg:space-y-8">
-        <div className="mx-auto w-full max-w-[1440px] space-y-6 lg:space-y-8">
+      <main className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden px-4 sm:px-6 lg:px-7 pt-1">
+        <div className="mx-auto flex h-full w-full max-w-[1440px] flex-col gap-2">
         {/* Mobile & Tablet Compact Header + Scrollable Nav */}
         <div className="lg:hidden space-y-3 border-b border-line pb-3">
           <div className="flex items-center justify-between gap-3">
@@ -2997,25 +3005,28 @@ export function AdminDashboard() {
           }}
           onSelectJob={() => switchTab("jobs")}
         />
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
         {!hasActiveSubPage && (
           <div
             key="admin-tab-shell"
-            className="rise space-y-6"
+            className="rise space-y-4"
           >
             {(newJobOpen ? (
           <div className="space-y-6">
             {/* Full-page Create Job Header + 2-Step Indicator (matching Image 2) */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setNewJobOpen(false);
                     setGenerateError("");
                   }}
-                  className="text-xs font-semibold text-ink-muted hover:text-brand mb-1 inline-flex items-center gap-1 cursor-pointer"
+                  aria-label="Back to roles"
+                  title="Back to roles"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand/40 hover:text-brand cursor-pointer"
                 >
-                  <span>&lt; Back to Roles</span>
+                  <ChevronLeft size={18} />
                 </button>
                 <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Create Role</h1>
               </div>
@@ -3027,7 +3038,6 @@ export function AdminDashboard() {
                   </span>
                   <span>Details</span>
                 </div>
-                <div className="h-px w-8 bg-line" />
                 <div className="flex items-center gap-2 text-ink-muted">
                   <span className="flex h-6 w-6 items-center justify-center rounded-full bg-canvas border border-line text-[11px] font-bold text-ink-muted">
                     2
@@ -3199,7 +3209,7 @@ export function AdminDashboard() {
                       </button>
                     ) : (
                       <Button type="submit" disabled={!newJobTitle.trim()}>
-                        Continue to Review &amp; publish →
+                        Continue
                       </Button>
                     )}
                   </div>
@@ -3210,13 +3220,15 @@ export function AdminDashboard() {
         ) : editingJob ? (
           <div className="space-y-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingJob(null)}
-                  className="text-xs font-semibold text-ink-muted hover:text-brand mb-1 inline-flex items-center gap-1 cursor-pointer"
+                  aria-label="Back to roles"
+                  title="Back to roles"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand/40 hover:text-brand cursor-pointer"
                 >
-                  <span>&lt; Back to Roles</span>
+                  <ChevronLeft size={18} />
                 </button>
                 <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">
                   Edit Role — {editingJob.title}
@@ -3508,9 +3520,11 @@ export function AdminDashboard() {
                                 setActiveReviewApp(app);
                                 setActiveTab("candidates");
                               }}
-                              className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                              aria-label={`Review ${app.candidateName || app.email}`}
+                              title="Review"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
                             >
-                              Review
+                              <Eye size={15} />
                             </button>
                           </td>
                         </tr>
@@ -3520,7 +3534,7 @@ export function AdminDashboard() {
                 </table>
               </div>
 
-              <div className="border-t border-line pt-3">
+              <div className="flex justify-end border-t border-line pt-3">
                 <button
                   type="button"
                   onClick={() => setActiveTab("candidates")}
@@ -3597,33 +3611,33 @@ export function AdminDashboard() {
   return (
             <div className="space-y-6">
               {/* Full-page Header with Back Button */}
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
-                  <Button
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="sm"
+                    title="Go back"
+                    aria-label="Go back"
                     onClick={() => {
                       setActiveReviewApp(null);
                       setReviewRound1Open(false);
                     }}
-                    className="border border-line bg-white hover:bg-canvas text-ink font-semibold"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand/40 hover:bg-canvas transition-colors cursor-pointer"
                   >
-                    ← Back to Candidates
-                  </Button>
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M19 12H5" />
+                      <path d="m12 19-7-7 7-7" />
+                    </svg>
+                  </button>
                   <div>
                     <h1 className="text-xl font-bold tracking-tight text-ink">
                       Candidate Profile & Application Review
                     </h1>
-                    <p className="text-xs text-ink-muted">
-                      Applied for {activeReviewApp.jobTitle} • {formatAppliedTime(activeReviewApp.submittedAt)}
-                    </p>
                   </div>
                 </div>
                 <StagePill stage={activeReviewApp.stage} />
               </div>
 
-              {/* Horizontal Pipeline Stepper */}
+              {/* Candidate pipeline */}
               {(() => {
                 const pipelineSteps = [
                   { key: "SUBMITTED", label: "Submitted" },
@@ -3646,36 +3660,41 @@ export function AdminDashboard() {
                   : stageUpper === "HIRED" || stageUpper === "COMPLETED" ? 6
                   : 1;
   return (
-                  <div className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-line bg-white px-4 py-3 shadow-xs">
+                  <div className="overflow-x-auto">
+                    <ol className="grid min-w-[640px] grid-cols-7 gap-0 sm:min-w-0">
                     {pipelineSteps.map((step, i) => {
                       const done = !isRejected && i < normalizedIdx;
                       const active = !isRejected && i === normalizedIdx;
   return (
-                        <div key={step.key} className="contents">
-                          <div
-                            className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-all ${
-                              active
-                                ? "bg-teal-700 text-white shadow-xs"
-                                : done
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : "bg-canvas text-ink-muted border border-line/70"
-                            }`}
-                          >
+                        <li key={step.key} className="relative flex min-w-0 flex-col items-center gap-2 text-center">
+                          {i < pipelineSteps.length - 1 && (
                             <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                active ? "bg-white animate-pulse" : done ? "bg-emerald-500" : "bg-slate-300"
+                              aria-hidden="true"
+                              className={`absolute left-1/2 right-[-50%] top-[22px] z-0 h-0.5 ${
+                                done ? "bg-emerald-500" : "bg-line"
                               }`}
                             />
-                            <span>{step.label}</span>
-                          </div>
-                          {i < pipelineSteps.length - 1 && (
-                            <div className={`h-px flex-1 min-w-[12px] ${done ? "bg-emerald-300" : "bg-line"}`} />
                           )}
-                        </div>
+                          <span
+                            className={`relative z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 text-sm font-bold transition-all ${
+                              active
+                                ? "border-teal-700 bg-teal-700 text-white shadow-xs"
+                                : done
+                                ? "border-emerald-500 bg-emerald-50 text-emerald-700"
+                                : "border-line bg-canvas text-ink-muted"
+                            }`}
+                          >
+                            {done ? <Check size={16} /> : i + 1}
+                          </span>
+                          <span className={`truncate text-[11px] font-semibold ${active ? "text-teal-800" : done ? "text-emerald-700" : "text-ink-muted"}`}>
+                            {step.label}
+                          </span>
+                        </li>
                       );
                     })}
+                    </ol>
                     {isRejected && (
-                      <span className="ml-2 rounded-full bg-rose-50 border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-700 whitespace-nowrap">
+                      <span className="mt-2 inline-flex rounded-full bg-rose-50 border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-700 whitespace-nowrap">
                         {stageUpper}
                       </span>
                     )}
@@ -3739,19 +3758,19 @@ export function AdminDashboard() {
                 <button
                   type="button"
                   onClick={() => setViewingResumeApp(activeReviewApp)}
-                  className="rounded-lg border border-brand bg-brand/5 hover:bg-brand hover:text-white text-brand px-4 py-2 text-xs font-semibold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
-                  title="View submitted resume"
+                  aria-label="View submitted resume"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-brand bg-brand/5 text-brand hover:bg-brand hover:text-white transition-all shadow-xs cursor-pointer"
+                  title="View"
                 >
-                  <Eye size={14} />
-                  <span>View</span>
+                  <Eye size={16} />
                 </button>
               </div>
 
               {/* SCREENING TEST RESPONSES & APPROVAL */}
               <div className="rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50/40 via-white to-white p-5 space-y-4 shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-100 pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-base font-bold text-ink">Screening Test Responses (Brutally Score)</h4>
+                    <h4 className="text-base font-bold text-ink">Screening Test Responses (Talentra Score)</h4>
                     <span className="text-xs text-ink-muted">
                       Review the candidate&apos;s screening answers and approve to Shortlisted.
                     </span>
@@ -3798,13 +3817,11 @@ export function AdminDashboard() {
                       </div>
                     ))}
                   </div>
-                ) : (
+                ) : !activeReviewApp.screeningTestSent ? (
                   <p className="text-xs text-ink-muted">
-                    {activeReviewApp.screeningTestSent
-                      ? "Screening test questions have been sent to the candidate's email and portal. Responses will appear here once submitted."
-                      : "Click 'Send Screening Test' to email the Brutally Score screening questions to this candidate."}
+                    Click &apos;Send Screening Test&apos; to email the Talentra Score screening questions to this candidate.
                   </p>
-                )}
+                ) : null}
 
                 {((activeReviewApp as any).holdReason || (activeReviewApp as any).screeningAiReason) && (
                   <div
@@ -3822,10 +3839,10 @@ export function AdminDashboard() {
                   </div>
                 )}
 
-                {/* BrutalScore™ Breakdown & Audit Metadata (Section 5.2) */}
+                {/* Talentra Score Breakdown & Audit Metadata (Section 5.2) */}
                 <div className="rounded-xl border border-line bg-white p-3.5 text-xs space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <strong className="text-ink">BrutalScore™ Breakdown &amp; Audit</strong>
+                    <strong className="text-ink">Talentra Score Breakdown &amp; Audit</strong>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <div className="rounded-lg bg-canvas px-2.5 py-1.5">
@@ -3846,7 +3863,7 @@ export function AdminDashboard() {
                 </div>
 
                 {/* Screening Expired / Extension Request & Outbound Call/WhatsApp Log (Section 5.3) */}
-                {(activeReviewApp.screeningExpired || activeReviewApp.extensionRequested || activeReviewApp.stage === "IN_REVIEW" || activeReviewApp.stage === "ON_HOLD") && (
+                {(activeReviewApp.screeningExpired || activeReviewApp.extensionRequested) && (
                   <div className="rounded-xl border border-line bg-white p-3.5 text-xs space-y-3">
                     {(activeReviewApp.screeningExpired || activeReviewApp.extensionRequested) && (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
@@ -4292,14 +4309,9 @@ export function AdminDashboard() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Candidates</h1>
-                <p className="text-sm text-ink-muted">
+                <p className="mt-1.5 text-sm text-ink-muted">
                   Everyone in the flow — scores, stage and what's holding them up.
                 </p>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Button size="sm" icon={<Plus size={15} />} onClick={() => setAddCandOpen(true)}>
-                  Add Candidate
-                </Button>
               </div>
             </div>
 
@@ -4347,10 +4359,6 @@ export function AdminDashboard() {
                   <option value="REJECTED">Rejected</option>
                 </select>
               </div>
-
-              <span className="text-xs font-medium text-ink-muted tabular-nums">
-                {filteredApps.length} of {applications.length}
-              </span>
             </div>
 
             {/* Candidates Table */}
@@ -4382,7 +4390,7 @@ export function AdminDashboard() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line-soft stagger">
-                      {filteredApps.map((app) => (
+                      {filteredApps.slice((candPage - 1) * 8, candPage * 8).map((app) => (
                         <tr
                           key={app.id}
                           className="hover:bg-canvas/50 transition-colors cursor-pointer group"
@@ -4448,7 +4456,7 @@ export function AdminDashboard() {
                                   type="button"
                                   onClick={() => void handleSendScreeningTest(app)}
                                   className="rounded-lg bg-brand hover:opacity-90 text-white text-[11px] font-semibold px-2.5 py-1 transition-colors cursor-pointer whitespace-nowrap"
-                                  title="Send Brutally Score screening test"
+                                  title="Send test"
                                 >
                                   {app.screeningTestSent ? "Resend Test" : "Send Screening"}
                                 </button>
@@ -4463,15 +4471,18 @@ export function AdminDashboard() {
                               <button
                                 type="button"
                                 onClick={() => setActiveReviewApp(app)}
-                                className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                aria-label={`Review ${app.candidateName || app.email}`}
+                                title="Review"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
                               >
-                                Review
+                                <Eye size={15} />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => requestDeleteCandidate(app)}
-                                className="rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 p-1.5 transition-colors"
-                                title="Delete candidate"
+                                aria-label={`Delete ${app.candidateName || app.email}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 transition-colors"
+                                title="Delete"
                               >
                                 <Trash size={13} />
                               </button>
@@ -4483,6 +4494,35 @@ export function AdminDashboard() {
                   </table>
                 </div>
               )}
+              {filteredApps.length > 8 && (() => {
+                const totalPages = Math.ceil(filteredApps.length / 8);
+                const safePage = Math.min(candPage, totalPages);
+                return (
+                  <div className="flex items-center justify-between border-t border-line bg-canvas/30 px-6 py-3 text-xs">
+                    <span className="text-ink-muted">
+                      Page <strong className="text-ink">{safePage}</strong> of <strong className="text-ink">{totalPages}</strong>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setCandPage((p) => Math.max(1, p - 1))}
+                        className="rounded-lg border border-line bg-white px-3 py-1 font-semibold text-ink hover:border-brand disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        Prev
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setCandPage((p) => Math.min(totalPages, p + 1))}
+                        className="rounded-lg border border-line bg-white px-3 py-1 font-semibold text-ink hover:border-brand disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </Card>
           </div>
         )}
@@ -4493,8 +4533,8 @@ export function AdminDashboard() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Jobs</h1>
-                <p className="text-sm text-ink-muted">
-                  Each requisition follows the flow: keywords — AI-drafted JD — HR approval — publish to selected sites.
+                <p className="mt-1.5 text-sm text-ink-muted">
+                  Create roles and publish them to your selected channels.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -4503,7 +4543,7 @@ export function AdminDashboard() {
                     type="button"
                     onClick={() => setIsJdEditorOpen(true)}
                     className="flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-colors shadow-xs"
-                    title="Resume editing unsaved draft"
+                    title="Resume draft"
                   >
                     <span>✏️</span>
                     <span>Resume Draft ({newJobTitle || "Requisition"})</span>
@@ -4548,7 +4588,7 @@ export function AdminDashboard() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line-soft stagger">
-                        {filteredJobs.map((j) => {
+                        {filteredJobs.slice((jobsPage - 1) * 8, jobsPage * 8).map((j) => {
                           const isOpen = String(j.status || "").toUpperCase() === "OPEN";
   return (
                             <tr
@@ -4584,46 +4624,51 @@ export function AdminDashboard() {
                                 {j.applicantCount}
                               </td>
                               <td className="py-4 pr-6 text-right" onClick={(e) => e.stopPropagation()}>
-                                <div className="flex items-center justify-end gap-2">
+                                <div className="flex items-center justify-end gap-1.5">
                                   <button
                                     type="button"
                                     onClick={() => setViewJobModal(j)}
-                                    className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-ink hover:border-brand hover:text-brand transition-colors"
-                                    title="View job opening details"
+                                    aria-label={`View ${j.title}`}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                    title="View"
                                   >
-                                    View
+                                    <Eye size={15} />
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleOpenEditJob(j)}
-                                    className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-ink-2 hover:border-brand hover:text-brand transition-colors"
-                                    title="Edit job opening details"
+                                    aria-label={`Edit ${j.title}`}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                    title="Edit"
                                   >
-                                    Edit
+                                    <Pencil size={15} />
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleCopyJobLink(j)}
-                                    className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-ink-2 hover:border-brand hover:text-brand transition-colors"
-                                    title="Copy application link"
+                                    aria-label={copiedJobId === j.id ? "Copied application link" : `Copy application link for ${j.title}`}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                    title={copiedJobId === j.id ? "Copied" : "Copy"}
                                   >
-                                    {copiedJobId === j.id ? "Copied!" : "Copy link"}
+                                    {copiedJobId === j.id ? <Check size={15} /> : <Copy size={15} />}
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleShareJob(j)}
-                                    className="rounded-lg border border-line bg-white p-1.5 text-ink-2 hover:border-brand hover:text-brand transition-colors"
-                                    title="Share job opening"
+                                    aria-label={`Share ${j.title}`}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                    title="Share"
                                   >
-                                    <Share size={13} />
+                                    <Share size={15} />
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => requestDeleteJob(j)}
-                                    className="rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 p-1.5 transition-colors"
-                                    title="Delete opening"
+                                    aria-label={`Delete ${j.title}`}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 transition-colors cursor-pointer"
+                                    title="Delete"
                                   >
-                                    <Trash size={13} />
+                                    <Trash size={15} />
                                   </button>
                                 </div>
                               </td>
@@ -4633,6 +4678,35 @@ export function AdminDashboard() {
                       </tbody>
                     </table>
                   </div>
+                  {filteredJobs.length > 8 && (() => {
+                    const totalPages = Math.ceil(filteredJobs.length / 8);
+                    const safePage = Math.min(jobsPage, totalPages);
+                    return (
+                      <div className="flex items-center justify-between border-t border-line bg-canvas/30 px-6 py-3 text-xs">
+                        <span className="text-ink-muted">
+                          Page <strong className="text-ink">{safePage}</strong> of <strong className="text-ink">{totalPages}</strong>
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={safePage <= 1}
+                            onClick={() => setJobsPage((p) => Math.max(1, p - 1))}
+                            className="rounded-lg border border-line bg-white px-3 py-1 font-semibold text-ink hover:border-brand disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            Prev
+                          </button>
+                          <button
+                            type="button"
+                            disabled={safePage >= totalPages}
+                            onClick={() => setJobsPage((p) => Math.min(totalPages, p + 1))}
+                            className="rounded-lg border border-line bg-white px-3 py-1 font-semibold text-ink hover:border-brand disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            Next
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </Card>
               );
             })()}
@@ -4641,7 +4715,7 @@ export function AdminDashboard() {
 
         {/* TAB 4: ASSESSMENTS */}
         {(activeTab === "assessments" || visitedTabs.has("assessments")) && (
-          <div className={activeTab === "assessments" ? "space-y-5" : "hidden"}>
+          <div className={activeTab === "assessments" ? "mx-auto w-full max-w-[1344px] space-y-5" : "hidden"}>
             {/* Clean Header */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">
@@ -4650,7 +4724,7 @@ export function AdminDashboard() {
             </div>
 
             {/* Clean Sub-tab Navigation */}
-            <div className="flex border-b border-line space-x-6 text-xs font-semibold overflow-x-auto">
+            <div className="assessment-subnav flex border-b border-line space-x-6 text-sm font-semibold overflow-x-auto">
               <button
                 type="button"
                 onClick={() => {
@@ -4662,8 +4736,8 @@ export function AdminDashboard() {
                   : "border-transparent text-ink-muted hover:text-ink"
                   }`}
               >
-                <Sparkle size={15} />
-                <span>Assessment Rounds</span>
+                <Dashboard size={16} />
+                <span>Rounds</span>
               </button>
 
               <button
@@ -4677,11 +4751,8 @@ export function AdminDashboard() {
                   : "border-transparent text-ink-muted hover:text-ink"
                   }`}
               >
-                <Shield size={15} />
-                <span>Proctoring &amp; Evidence</span>
-                <span className="rounded-full bg-rose-100 text-rose-800 px-2 py-0.5 text-[10px] font-bold">
-                  {assessmentSessions.filter((s) => s.status === "FLAGGED_REVIEW").length}
-                </span>
+                <Shield size={16} />
+                <span>Proctoring &amp; evidence</span>
               </button>
             </div>
 
@@ -4699,10 +4770,15 @@ export function AdminDashboard() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <button
                       type="button"
+                      title="Go back"
+                      aria-label="Go back"
                       onClick={() => setActiveInspectSession(null)}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-brand cursor-pointer"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand/40 hover:bg-canvas transition-colors cursor-pointer"
                     >
-                      <span>← Back to Proctoring &amp; Evidence</span>
+                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M19 12H5" />
+                        <path d="m12 19-7-7 7-7" />
+                      </svg>
                     </button>
                     <span
                       className={`rounded-full px-3 py-1 text-xs font-bold ${
@@ -4727,9 +4803,6 @@ export function AdminDashboard() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Pill tone={activeInspectSession.mode === "HIGHER_ASSURANCE" ? "blue" : "teal"}>
-                        {activeInspectSession.mode === "HIGHER_ASSURANCE" ? "Secure Client (OS)" : "Web Proctoring"}
-                      </Pill>
                       {activeInspectSession.adjudication && (
                         <Pill tone={activeInspectSession.adjudication === "PASS" ? "teal" : activeInspectSession.adjudication === "FAIL" ? "red" : "amber"}>
                           {activeInspectSession.adjudication}
@@ -4908,15 +4981,14 @@ export function AdminDashboard() {
                 {/* Single Clean Proctoring & Evidence Table */}
                 <Card className="overflow-hidden p-0">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
+                    <table className="w-full table-fixed min-w-[760px] text-left text-xs">
                       <thead>
                         <tr className="border-b border-line bg-canvas/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                          <th className="py-3.5 pl-6 pr-4">Candidate</th>
-                          <th className="py-3.5 px-4">Assessment</th>
-                          <th className="py-3.5 px-4">Mode</th>
-                          <th className="py-3.5 px-4">AI Risk Score</th>
-                          <th className="py-3.5 px-4">Status</th>
-                          <th className="py-3.5 pr-6 text-right">Details</th>
+                          <th className="w-[28%] py-3.5 pl-6 pr-4">Candidate</th>
+                          <th className="w-[30%] py-3.5 px-4">Assessment</th>
+                          <th className="w-[16%] py-3.5 px-4">AI Risk Score</th>
+                          <th className="w-[16%] py-3.5 px-4">Status</th>
+                          <th className="w-[10%] py-3.5 pr-6 text-right">Details</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line-soft stagger">
@@ -4944,11 +5016,6 @@ export function AdminDashboard() {
                               </td>
                               <td className="py-3.5 px-4 font-medium text-ink">
                                 {session.assessmentTitle}
-                              </td>
-                              <td className="py-3.5 px-4">
-                                <Pill tone={session.mode === "HIGHER_ASSURANCE" ? "blue" : "teal"}>
-                                  {session.mode === "HIGHER_ASSURANCE" ? "Secure Client" : "Web Proctoring"}
-                                </Pill>
                               </td>
                               <td className="py-3.5 px-4">
                                 <span
@@ -4993,7 +5060,6 @@ export function AdminDashboard() {
                     <tr className="border-b border-line bg-canvas/60 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                       <th className="py-3.5 pl-6 pr-4">Candidate</th>
                       <th className="py-3.5 px-4">Assessment Challenge</th>
-                      <th className="py-3.5 px-4">Mode</th>
                       <th className="py-3.5 px-4">3-Day Deadline Expiry</th>
                       <th className="py-3.5 px-4">Pre-Check System Test</th>
                       <th className="py-3.5 pr-6 text-right">Invite Link</th>
@@ -5009,11 +5075,6 @@ export function AdminDashboard() {
                         <td className="py-3.5 px-4 font-medium text-ink">
                           {session.assessmentTitle}
                           <span className="block text-ink-muted text-[11px]">{session.durationMins || 60} minutes</span>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <Pill tone={session.mode === "HIGHER_ASSURANCE" ? "blue" : "teal"}>
-                            {session.mode === "HIGHER_ASSURANCE" ? "Secure Client" : "Standard Web"}
-                          </Pill>
                         </td>
                         <td className="py-3.5 px-4 font-semibold text-amber-700">
                           {session.expiresIn || "Active"}
@@ -5054,7 +5115,7 @@ export function AdminDashboard() {
                     questions: 15,
                     pass: 70,
                     proctored: true,
-                    mode: "Standard Web / Secure Client",
+                    mode: "Web Proctored",
                     signals: "Webcam + Screen + Telemetry",
                   },
                   {
@@ -5221,18 +5282,19 @@ export function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() => handleOpenEditStaff(s)}
-                          className="rounded-lg bg-canvas hover:bg-line border border-line text-ink-2 px-2.5 py-1 text-xs font-semibold transition-colors flex items-center gap-1"
-                          title="Edit team member"
+                          aria-label={`Edit ${s.name}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas hover:bg-line border border-line text-ink-2 transition-colors"
+                          title="Edit"
                         >
-                          <Settings size={12} />
-                          <span>Edit</span>
+                          <Pencil size={15} />
                         </button>
                         {canDelete && (
                           <button
                             type="button"
                             onClick={() => requestDeleteStaff(s)}
+                            aria-label={`Remove ${s.name}`}
                             className="rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 p-1.5 transition-colors"
-                            title="Remove team member"
+                            title="Remove"
                           >
                             <Trash size={12} />
                           </button>
@@ -5291,18 +5353,6 @@ export function AdminDashboard() {
                   <SectionTitle>Change Password</SectionTitle>
                 </div>
 
-                {passwordMsg && (
-                  <div
-                    className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
-                      passwordMsg.tone === "ok"
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                        : "border-rose-200 bg-rose-50 text-rose-800"
-                    }`}
-                  >
-                    {passwordMsg.text}
-                  </div>
-                )}
-
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <Field label="Current Password">
                     <Input
@@ -5353,7 +5403,7 @@ export function AdminDashboard() {
         onClose={() => setViewingResumeApp(null)}
         title={viewingResumeApp?.resumeName || `${(viewingResumeApp?.candidateName || "Candidate").replace(/\s+/g, "_")}_Resume.pdf`}
         subtitle="Uploaded Candidate Resume"
-        maxWidth="max-w-4xl"
+        maxWidth="w-full"
       >
         {viewingResumeApp && (() => {
           const { url: rawUrl, filename: resumeFileName } = getCandidateUploadedResume(viewingResumeApp);
@@ -5366,7 +5416,7 @@ export function AdminDashboard() {
                 <ResumeDocViewer
                   url={resumeUrl}
                   filename={resumeFileName}
-                  className="w-full h-[72vh] min-h-[550px]"
+                  className="w-full h-[calc(100vh-210px)] min-h-[480px]"
                 />
               ) : (
                 <div className="rounded-xl border border-dashed border-line-2 bg-canvas/40 p-10 text-center text-xs text-ink-muted">
@@ -5438,42 +5488,12 @@ export function AdminDashboard() {
             </div>
 
             {/* Candidate Apply Link Card */}
-            <div className="flex items-center justify-between rounded-xl border border-line bg-canvas p-3 text-xs">
+            <div className="rounded-xl border border-line bg-canvas p-3 text-xs">
               <div className="min-w-0 pr-3">
                 <span className="font-semibold text-ink block">Public Candidate Apply URL:</span>
                 <span className="text-ink-muted truncate block font-mono text-[11px]">
                   /{tenant.slug}/apply/{viewJobModal.externalRef}
                 </span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleCopyJobLink(viewJobModal)}
-                  className="flex items-center gap-1 font-bold text-ink-2 hover:text-brand transition-colors"
-                  title="Copy application link to clipboard"
-                >
-                  {copiedJobId === viewJobModal.id ? (
-                    <>
-                      <Check size={13} className="text-emerald-600" />
-                      <span className="text-emerald-700">Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={13} />
-                      <span>Copy</span>
-                    </>
-                  )}
-                </button>
-                <span className="text-line-2">•</span>
-                <button
-                  type="button"
-                  onClick={() => handleShareJob(viewJobModal)}
-                  className="flex items-center gap-1 font-bold text-ink-2 hover:text-brand transition-colors"
-                  title="Share job opening"
-                >
-                  <Share size={13} />
-                  <span>Share</span>
-                </button>
               </div>
             </div>
 
@@ -5495,73 +5515,46 @@ export function AdminDashboard() {
             </div>
 
             {/* Modal Actions */}
-            <div className="flex items-center justify-between border-t border-line pt-4">
+            <div className="flex items-center justify-between pt-4">
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"><title>${viewJobModal.title} - Job Description</title></head><body style="font-family:Segoe UI,Arial,sans-serif;line-height:1.6;padding:32px;color:#0f172a"><h1>${viewJobModal.title}</h1><p><strong>${viewJobModal.department || "Technology"}</strong> • ${viewJobModal.location || "Remote"} • ${viewJobModal.workplaceType || "HYBRID"}${viewJobModal.experience ? ` • ${viewJobModal.experience}` : ""}</p><hr/>${viewJobModal.description.includes("<") ? viewJobModal.description : `<pre style="white-space:pre-wrap;font-family:inherit">${viewJobModal.description}</pre>`}</body></html>`;
+                  const blob = new Blob([htmlDoc], { type: "application/msword;charset=utf-8" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `${viewJobModal.title.replace(/[^a-z0-9]+/gi, "_")}_JD.doc`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  URL.revokeObjectURL(url);
+                  showFeedback(`Downloaded JD for "${viewJobModal.title}".`);
+                }}
+                className="flex items-center gap-1.5 text-xs font-semibold"
+              >
+                <Download size={14} />
+                <span>Download JD</span>
+              </Button>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => requestDeleteJob(viewJobModal)}
-                  className="text-xs font-semibold text-rose-600 hover:underline"
+                  aria-label={`Edit ${viewJobModal.title}`}
+                  title="Edit"
+                  onClick={() => handleOpenEditJob(viewJobModal)}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line-2 bg-white text-ink-2 hover:border-brand hover:text-brand transition-colors cursor-pointer"
                 >
-                  Delete Opening
+                  <Pencil size={16} />
                 </button>
-                <span className="text-line-2">•</span>
                 <button
                   type="button"
-                  onClick={() => handleOpenEditJob(viewJobModal)}
-                  className="text-xs font-semibold text-brand hover:underline"
+                  aria-label={`Delete ${viewJobModal.title}`}
+                  title="Delete"
+                  onClick={() => requestDeleteJob(viewJobModal)}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
                 >
-                  Edit Opening
+                  <Trash size={16} />
                 </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant="ghost" onClick={() => setViewJobModal(null)}>
-                  Close
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"><title>${viewJobModal.title} - Job Description</title></head><body style="font-family:Segoe UI,Arial,sans-serif;line-height:1.6;padding:32px;color:#0f172a"><h1>${viewJobModal.title}</h1><p><strong>${viewJobModal.department || "Technology"}</strong> • ${viewJobModal.location || "Remote"} • ${viewJobModal.workplaceType || "HYBRID"}${viewJobModal.experience ? ` • ${viewJobModal.experience}` : ""}</p><hr/>${viewJobModal.description.includes("<") ? viewJobModal.description : `<pre style="white-space:pre-wrap;font-family:inherit">${viewJobModal.description}</pre>`}</body></html>`;
-                    const blob = new Blob([htmlDoc], { type: "application/msword;charset=utf-8" });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `${viewJobModal.title.replace(/[^a-z0-9]+/gi, "_")}_JD.doc`;
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                    showFeedback(`Downloaded JD for "${viewJobModal.title}".`);
-                  }}
-                  className="flex items-center gap-1.5 text-xs font-semibold"
-                >
-                  <Download size={14} />
-                  <span>Download JD</span>
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => handleCopyJobLink(viewJobModal)}
-                  className="flex items-center gap-1.5 text-xs font-semibold"
-                >
-                  {copiedJobId === viewJobModal.id ? (
-                    <>
-                      <Check size={14} className="text-emerald-600" />
-                      <span className="text-emerald-700 font-bold">Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={14} />
-                      <span>Copy Link</span>
-                    </>
-                  )}
-                </Button>
-                <Button
-                  variant="primary"
-                  onClick={() => handleShareJob(viewJobModal)}
-                  className="flex items-center gap-1.5 text-xs font-bold"
-                >
-                  <Share size={14} />
-                  <span>Share Job</span>
-                </Button>
               </div>
             </div>
           </div>
@@ -6109,7 +6102,7 @@ export function AdminDashboard() {
       </AdminSubPage>
 
       {/* UNIVERSAL CONFIRMATION / PERMISSION DIALOG */}
-      <AdminSubPage
+      <Modal
         open={Boolean(confirmDialog?.open)}
         onClose={() => setConfirmDialog(null)}
         title={confirmDialog?.title || "Confirm Action"}
@@ -6152,63 +6145,65 @@ export function AdminDashboard() {
             </div>
           </div>
         )}
-      </AdminSubPage>
+      </Modal>
 
-      {/* Floating Action Feedback Toast (Bottom-Right) */}
-      {actionFeedback && (
-        <div
-          className={`fixed bottom-5 right-5 z-[100] flex items-center gap-2.5 rounded-xl px-4 py-3 text-xs font-semibold shadow-2xl border ${
-            actionFeedback.type === "error"
-              ? "bg-rose-950 text-rose-100 border-rose-700"
-              : "bg-slate-900 text-white border-emerald-500/40"
-          }`}
-        >
-          {actionFeedback.type === "error" ? (
-            <Alert size={16} className="text-rose-400 shrink-0" />
-          ) : (
-            <Check size={16} className="text-emerald-400 shrink-0" />
-          )}
-          <span>{actionFeedback.message}</span>
-        </div>
-      )}
+      <Modal
+        open={Boolean(actionFeedback)}
+        onClose={() => setActionFeedback(null)}
+        title={actionFeedback?.type === "error" ? "Action could not be completed" : "Action successful"}
+        maxWidth="max-w-md"
+      >
+        {actionFeedback && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-line bg-canvas p-4 text-sm">
+              {actionFeedback.type === "error" ? (
+                <Alert size={18} className="mt-0.5 shrink-0 text-rose-600" />
+              ) : (
+                <Check size={18} className="mt-0.5 shrink-0 text-emerald-700" />
+              )}
+              <p className="text-ink leading-relaxed font-medium">{actionFeedback.message}</p>
+            </div>
+            <div className="flex justify-end border-t border-line pt-3">
+              <Button type="button" onClick={() => setActionFeedback(null)}>
+                OK
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
-      {/* Bottom-Screen Screening Questions Generated Notification */}
-      {screeningAlertJob && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-md rounded-2xl border border-emerald-300 bg-white p-4 shadow-2xl flex items-start gap-3">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-            <Sparkle size={16} />
-          </span>
-          <div className="flex-1 min-w-0 space-y-2">
-            <div>
-              <p className="text-xs font-bold text-ink">
-                Screening Questions Generated for {screeningAlertJob.title}
-              </p>
-              <p className="text-[11px] text-ink-muted mt-0.5">
-                {screeningAlertJob.count} editable screening questions &amp; expected answers are ready. Verify or customize them in Brutally Score.
+      <Modal
+        open={Boolean(screeningAlertJob)}
+        onClose={() => setScreeningAlertJob(null)}
+        title={screeningAlertJob ? `Screening questions ready for ${screeningAlertJob.title}` : "Screening questions ready"}
+        subtitle="The job opening was published successfully."
+        maxWidth="max-w-md"
+      >
+        {screeningAlertJob && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-line bg-canvas p-4 text-sm">
+              <Sparkle size={18} className="mt-0.5 shrink-0 text-brand" />
+              <p className="text-ink-muted leading-relaxed">
+                {screeningAlertJob.count} editable screening questions and expected answers are ready to verify or customize in Talentra Score.
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <button
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+              <Button variant="ghost" type="button" onClick={() => setScreeningAlertJob(null)}>
+                Dismiss
+              </Button>
+              <Button
                 type="button"
                 onClick={() => {
                   setScreeningAlertJob(null);
                   setActiveTab("brutallyScore");
                 }}
-                className="rounded-lg bg-brand hover:opacity-90 text-white px-3 py-1.5 text-[11px] font-bold transition-all cursor-pointer"
               >
-                Verify in Brutally Score →
-              </button>
-              <button
-                type="button"
-                onClick={() => setScreeningAlertJob(null)}
-                className="rounded-lg border border-line px-2.5 py-1.5 text-[11px] font-semibold text-ink-muted hover:text-ink cursor-pointer"
-              >
-                Dismiss
-              </button>
+                Verify in Talentra Score →
+              </Button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* MODAL: Schedule Interview Round */}
       <AdminSubPage
@@ -6412,6 +6407,7 @@ export function AdminDashboard() {
           </div>
         )}
       </AdminSubPage>
+        </div>
         </div>
       </main>
     </div>

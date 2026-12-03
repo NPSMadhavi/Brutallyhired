@@ -93,7 +93,11 @@ export function Modal({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
-      <div className={clsx("relative w-full rounded-2xl border border-line bg-white p-6 shadow-lift", maxWidth)}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className={clsx("relative w-full rounded-2xl border border-line bg-white p-6 shadow-lift", maxWidth)}
+      >
         <div className="flex items-start justify-between gap-4 border-b border-line pb-4">
           <div>
             <h3 className="text-lg font-bold text-ink">{title}</h3>

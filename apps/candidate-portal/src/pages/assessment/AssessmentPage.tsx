@@ -318,7 +318,7 @@ export function AssessmentPage() {
       isRound2 && round2Project
         ? round2Project.durationMinutes
         : round1DbInvite?.template?.durationMinutes || configuredRound?.durationMinutes || 45,
-    proctored: true,
+    proctored: configuredRound?.proctored ?? true,
     topics:
       isRound2 && round2Project
         ? round2Project.taskSpec.requiredTechnologies

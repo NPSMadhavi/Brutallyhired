@@ -525,7 +525,7 @@ const DocInput: React.FC<{
       value={value || ""}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      title="Click to edit directly on this document"
+      title="Edit"
       className={`inline-block bg-transparent border-b border-dashed border-slate-300 hover:border-brand focus:border-brand hover:bg-amber-50/70 focus:bg-amber-50/90 focus:outline-none transition-all px-1 py-0.5 rounded-xs text-inherit ${bold ? "font-bold" : ""} ${className}`}
       style={{
         width: `${charLength + 1}ch`,
@@ -548,7 +548,7 @@ const DocBlockInput: React.FC<{
       value={value || ""}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      title="Click to edit directly on this document"
+      title="Edit"
       className={`w-full bg-transparent border-b border-dashed border-slate-300 hover:border-brand focus:border-brand hover:bg-amber-50/70 focus:bg-amber-50/90 focus:outline-none transition-all px-1 py-0.5 rounded-xs text-inherit ${className}`}
     />
   );
@@ -978,18 +978,15 @@ export function OfferModule({
 
       {/* ── OFFER LETTER TEMPLATE & E-SIGNATURE UPLOAD ── */}
       <Card className="p-5 space-y-3 border-line bg-white">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-sm font-bold text-ink flex items-center gap-2">
               <File size={16} className="text-indigo-600" />
               <span>Offer Letter Template &amp; E-Signature</span>
             </h3>
-            <p className="text-xs text-ink-muted mt-0.5">
-              Upload your offer letter (.pdf, .txt, .html, .md — any number of pages). The system reads every page, preserves your exact wording, and only fills candidate details &amp; CTC calculations.
-            </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 rounded-xl bg-brand hover:opacity-90 text-white px-3.5 py-2 text-xs font-bold cursor-pointer shadow-xs transition-all">
+          <div className="flex shrink-0 flex-row flex-wrap items-center gap-2">
+            <label className="inline-flex items-center justify-center whitespace-nowrap rounded-xl bg-brand hover:opacity-90 text-white px-3.5 py-2 text-xs font-bold cursor-pointer shadow-xs transition-all">
               <span>{uploadedTemplate ? "Replace Offer Letter" : "Upload Offer Letter"}</span>
               <input
                 type="file"
@@ -1002,7 +999,7 @@ export function OfferModule({
                 }}
               />
             </label>
-            <label className="inline-flex items-center gap-1.5 rounded-xl border border-brand bg-white hover:bg-brand/5 text-brand px-3.5 py-2 text-xs font-bold cursor-pointer shadow-xs transition-all">
+            <label className="inline-flex items-center justify-center whitespace-nowrap rounded-xl border border-brand bg-white hover:bg-brand/5 text-brand px-3.5 py-2 text-xs font-bold cursor-pointer shadow-xs transition-all">
               <span>{uploadedSignature ? "Replace E-Signature" : "Upload E-Signature"}</span>
               <input
                 type="file"
@@ -1029,12 +1026,10 @@ export function OfferModule({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
-          {uploadedTemplate ? (
+          {uploadedTemplate && (
             <span className="font-semibold text-emerald-700">
               Active Offer Letter: {uploadedTemplate.name} ({uploadedTemplate.pageCount || uploadedTemplate.pages?.length || 1} page{(uploadedTemplate.pageCount || uploadedTemplate.pages?.length || 1) > 1 ? "s" : ""} in memory)
             </span>
-          ) : (
-            <span>No offer letter uploaded yet (using built-in 3-Page Offer Letter).</span>
           )}
           {uploadedSignature && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-semibold text-emerald-800">
@@ -1061,12 +1056,9 @@ export function OfferModule({
 
       {/* ── OFFER LETTER CANDIDATES LIST ── */}
       <Card className="p-5 space-y-4 border-line">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="text-sm font-bold text-ink">Offer Letter Candidates ({shortlistedCandidates.length})</h3>
-            <p className="text-xs text-ink-muted">
-              Candidates who cleared the final round or have an offer letter sent.
-            </p>
+            <h3 className="text-sm font-bold text-ink">Offer Letter Candidates</h3>
           </div>
           <div className="relative w-full sm:w-64">
             <span className="absolute left-2.5 top-2 text-ink-muted">
@@ -1262,9 +1254,14 @@ export function OfferModule({
               <button
                 type="button"
                 onClick={() => setActiveOffer(null)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-ink transition-colors cursor-pointer"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand/40 hover:text-ink transition-colors cursor-pointer"
+                title="Go back"
+                aria-label="Go back"
               >
-                <span>&larr; Back to Offers</span>
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M19 12H5" />
+                  <path d="m12 19-7-7 7-7" />
+                </svg>
               </button>
               <h1 className="text-2xl font-bold tracking-tight text-ink">
                 3-Page Formal Offer Letter — {activeOffer.candidateName}
@@ -2208,7 +2205,7 @@ export function OfferModule({
                   variant="ghost"
                   onClick={() => handleDownloadPdf(activeOffer)}
                   className="text-xs font-semibold flex items-center gap-1.5 border border-line"
-                  title="Download the full 3-page PDF"
+                  title="Download"
                 >
                   <Download size={13} />
                   <span>Download 3-Page PDF</span>

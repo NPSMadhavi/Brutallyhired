@@ -123,7 +123,7 @@ export function JobDescriptionEditor({
   const wordCount = contentHtml.replace(/<[^>]+>/g, " ").trim().split(/\s+/).filter(Boolean).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#F3F5F8] text-ink overflow-hidden animate-fadeIn">
+    <div className="admin-portal fixed inset-0 z-50 flex flex-col bg-[#F3F5F8] text-ink overflow-hidden animate-fadeIn">
       {/* ── STICKY TOP ACTION BAR ─────────────────────────────────────── */}
       <header className="sticky top-0 z-30 flex min-h-[64px] flex-wrap items-center justify-between gap-3 border-b border-line bg-white px-4 md:px-8 py-2.5 shadow-xs">
         {/* Left: Back & Breadcrumb */}
@@ -132,7 +132,7 @@ export function JobDescriptionEditor({
             type="button"
             onClick={handleAttemptBack}
             className="flex h-9 w-9 items-center justify-center rounded-xl border border-line text-ink-2 hover:bg-canvas hover:text-ink transition-colors"
-            title="Back to Requisition Details"
+            title="Back"
           >
             <ChevronLeft size={18} />
           </button>
@@ -192,7 +192,7 @@ export function JobDescriptionEditor({
                   ? "bg-white text-teal-800 shadow-xs"
                   : "text-ink-muted hover:text-ink"
               }`}
-              title="Edit JD directly with inline rich-text editor"
+              title="Edit"
             >
               <span>✏️</span>
               <span>Edit Mode</span>
@@ -205,7 +205,7 @@ export function JobDescriptionEditor({
                   ? "bg-white text-teal-800 shadow-xs"
                   : "text-ink-muted hover:text-ink"
               }`}
-              title="Preview candidate-facing view"
+              title="Preview"
             >
               <Eye size={14} />
               <span>Candidate Preview</span>
@@ -217,7 +217,7 @@ export function JobDescriptionEditor({
             type="button"
             onClick={() => setRegenerateConfirmOpen(true)}
             className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-line-2 bg-white px-3 py-1.5 text-xs font-bold text-ink-2 hover:border-brand hover:text-brand hover:bg-brand/5 transition-all"
-            title="Re-run AI draft generation"
+            title="Regenerate"
           >
             <Sparkle size={14} />
             <span>Regenerate</span>
@@ -293,7 +293,7 @@ export function JobDescriptionEditor({
               type="button"
               onClick={() => format("underline")}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-transparent underline text-ink hover:border-line hover:bg-canvas transition-colors"
-              title="Underline (Ctrl+U)"
+              title="Underline"
             >
               U
             </button>

@@ -136,7 +136,7 @@ export function WordRichTextEditor({ docKey, title, value, onChange }: WordRichT
           type="button"
           onClick={() => openHtmlInWord(title || "Job Description", editorRef.current?.innerHTML || value)}
           className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 transition-colors cursor-pointer"
-          title="Download and open Job Description in Microsoft Word"
+          title="Open in Word"
         >
           <span>📄 Open in Word (.doc)</span>
         </button>
