@@ -54,7 +54,7 @@ pages/        applications, apply, assessment, auth, interviews, notifications, 
 
 ## Requirements
 
-- Node.js 20.11+ (22 recommended) and npm 10+
+- Node.js 22.22+ and npm 10+ (Node.js 24.22.3 on Plesk)
 - Docker (for local Postgres, LiveKit and Mailpit), or your own instances
 
 ## Getting started
@@ -154,8 +154,8 @@ All request bodies are validated by the Zod schemas in `packages/shared/src/sche
 
 ## Production notes
 
-- For Plesk, use Node.js 20.11+ for the application, set the application root to the repository root, and set the startup file to `apps/backend/dist/index.js`. Set the application mode to production and configure the backend environment variables from `.env.example` in Plesk (or keep a protected `.env` in the application root, outside the public document root). Do not use development values for database, session, SMTP, or LiveKit credentials.
-- Run `npm run deploy:plesk` from the repository root for each release. It installs dependencies, generates Prisma Client, builds all workspaces, and applies pending migrations. The release script expects a protected root `.env` file for Prisma migrations; make sure its `DATABASE_URL` points to the production database.
+- For Plesk, use Node.js 24.22.3, set the application root to the repository root, and set the startup file to `apps/backend/dist/index.js`. Set the application mode to production and configure the backend environment variables from `.env.example` in Plesk. Do not use development values for database, session, SMTP, or LiveKit credentials.
+- Run `npm run deploy:plesk` from the repository root for each release. It installs dependencies, generates Prisma Client, builds all workspaces, and applies pending migrations. Export the production `DATABASE_URL` in the deployment shell before running it; Prisma migrations use that variable directly and do not require a development `.env` file.
 - Set Plesk's `WEB_ORIGIN` and `ADMIN_ORIGIN` to the production portal origins, `API_ORIGIN` to the public API origin, and `API_PORT` to the port assigned to the Node.js application (Plesk's `PORT` is used as the default). Set OIDC redirect URIs to `${API_ORIGIN}/api/auth/oidc/{google|microsoft|linkedin}/callback`.
 - Serve `apps/candidate-portal/dist` as the candidate portal and reverse-proxy `/api` and `/socket.io` to the API on the same origin. If hosting the API on another origin, build the portals with `VITE_API_BASE` set to that API's `/api` URL and configure the backend origins and credentialed CORS accordingly.
 - Both the candidate portal's legacy `/admin` pages and the standalone `apps/admin-portal` currently use client-side demo authentication. Do not expose either as a production HR/admin portal until they are replaced with server-side authentication and authorization.

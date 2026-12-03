@@ -7,8 +7,8 @@ export default defineConfig({
   platform: "node",
   sourcemap: true,
   clean: true,
-  // Bundle workspace TS sources; keep Prisma and native deps external.
+  // Bundle workspace sources; keep Prisma, native modules, and runtime TypeScript external.
   noExternal: ["@verity/shared", "@verity/db"],
-  external: ["@prisma/client", ".prisma/client"],
+  external: ["@prisma/client", ".prisma/client", "typescript", "canvas", "onnxruntime-node"],
   loader: { ".json": "json" },
 });
