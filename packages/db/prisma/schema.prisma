@@ -511,6 +511,7 @@ model AssessmentInvite {
   hrReviewedAt       DateTime?
   hrComments         String?
   emailSentAt        DateTime?
+  candidateOpenedAt  DateTime?
   createdAt          DateTime           @default(now())
   application        Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   template           AssessmentTemplate @relation(fields: [templateId], references: [id])
@@ -581,6 +582,8 @@ model InterviewRound {
   durationMinutes     Int
   status              InterviewStatus     @default(AWAITING_BOOKING)
   bookByAt            DateTime?
+  emailSentAt         DateTime?
+  candidateOpenedAt   DateTime?
   scheduledStart      DateTime?
   scheduledEnd        DateTime?
   roomName            String              @unique
@@ -745,6 +748,7 @@ model TechnicalProjectAssessment {
   scheduledSlotEnd    DateTime?
   dueAt               DateTime?
   inviteSentAt        DateTime?
+  candidateOpenedAt   DateTime?
   startedAt           DateTime?
   submittedAt         DateTime?
   submissionFiles     Json?

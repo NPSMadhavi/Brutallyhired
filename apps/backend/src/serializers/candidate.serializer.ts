@@ -15,6 +15,8 @@ import type { FileMeta, InterviewRoundDto, JobPublic, JoiningDetailsDto, OfferDt
 import { env } from "../config/env.js";
 import { addMs, iso, minutes } from "../utils/time.js";
 
+const LINK_OPEN_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+
 export const fileMeta = (f: FileObject | null | undefined): FileMeta | null =>
   f ? { id: f.id, name: f.originalName, sizeBytes: f.sizeBytes, mimeType: f.mimeType, createdAt: f.createdAt.toISOString() } : null;
 
@@ -39,7 +41,13 @@ export function interviewDto(
   totalRounds: number,
   now = new Date(),
 ): InterviewRoundDto {
-  const bookable = round.status === "AWAITING_BOOKING" || round.status === "SCHEDULED";
+  const linkExpired =
+    round.status !== "COMPLETED" &&
+    round.status !== "CANCELLED" &&
+    round.emailSentAt !== null &&
+    round.candidateOpenedAt === null &&
+    round.emailSentAt.getTime() + LINK_OPEN_TTL_MS <= now.getTime();
+  const bookable = !linkExpired && (round.status === "AWAITING_BOOKING" || round.status === "SCHEDULED");
   return {
     id: round.id,
     sequence: round.sequence,
@@ -49,6 +57,7 @@ export function interviewDto(
     preparation: round.preparation,
     durationMinutes: round.durationMinutes,
     status: round.status,
+    linkExpired,
     bookByAt: iso(round.bookByAt),
     scheduledStart: iso(round.scheduledStart),
     scheduledEnd: iso(round.scheduledEnd),

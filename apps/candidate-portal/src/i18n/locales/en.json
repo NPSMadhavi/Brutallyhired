@@ -86,6 +86,8 @@
     "slot_unavailable": "That time was just taken. Please pick another.",
     "too_late_to_change": "It’s too close to the start to change the time. Ask your recruiter instead.",
     "interview_not_bookable": "This interview can’t be booked right now.",
+    "interview_link_expired": "This interview link expired because it wasn’t opened within three days. Ask the hiring team to send a new link.",
+    "assessment_link_expired": "This assessment link expired because it wasn’t opened within three days. Ask the hiring team to send a new link.",
     "join_not_open_yet": "You can join a few minutes before the start time.",
     "join_window_closed": "This interview has ended.",
     "time_up": "Time is up for this assessment.",
@@ -546,6 +548,8 @@
       "EXPIRED": "Closed",
       "CANCELLED": "Cancelled"
     },
+    "linkExpiredTitle": "Assessment link expired",
+    "linkExpiredBody": "This link wasn’t opened within three days of being sent. Ask the hiring team to send you a new link.",
     "timeLeft": "Time left",
     "questionN": "Question {{n}} of {{total}}",
     "questionNav": "Questions",
@@ -601,6 +605,8 @@
     "join": "Join interview",
     "joinOpens": "You can join from {{when}}",
     "ended": "This interview has ended.",
+    "linkExpiredTitle": "Interview link expired",
+    "linkExpiredBody": "This link wasn’t opened within three days of being sent. Ask the hiring team to send you a new link.",
     "status": {
       "AWAITING_BOOKING": "Pick a time",
       "SCHEDULED": "Confirmed",

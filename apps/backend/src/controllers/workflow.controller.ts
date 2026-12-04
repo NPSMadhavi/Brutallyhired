@@ -12,9 +12,15 @@ import {
   type Round2TaskSpec,
   type SubmissionFile,
 } from "../services/round2Ai.service.js";
-import { ah, notFound } from "../utils/errors.js";
+import { ah, HttpError, notFound } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
 import { tenantOf } from "../utils/request.js";
+
+const LINK_OPEN_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+
+function candidateLinkExpired(sentAt: Date | null, openedAt: Date | null, now = Date.now()) {
+  return sentAt !== null && openedAt === null && sentAt.getTime() + LINK_OPEN_TTL_MS <= now;
+}
 
 /**
  * GET /api/t/:tenantSlug/workflow/applications
@@ -200,10 +206,6 @@ export const configureRound1 = ah(async (req, res) => {
       dedupKey: `r1-invite-${invite.id}`,
     });
 
-    await prisma.assessmentInvite.update({
-      where: { id: invite.id },
-      data: { emailSentAt: new Date() },
-    });
   }
 
   await internalEvent(app.id, "assessment_invited", {
@@ -610,7 +612,6 @@ export const reviewRound1 = ah(async (req, res) => {
       scheduledSlotStart: slotStart,
       scheduledSlotEnd: slotEnd,
       dueAt,
-      inviteSentAt: new Date(),
     },
     create: {
       applicationId: app.id,
@@ -626,7 +627,6 @@ export const reviewRound1 = ah(async (req, res) => {
       scheduledSlotStart: slotStart,
       scheduledSlotEnd: slotEnd,
       dueAt,
-      inviteSentAt: new Date(),
     },
   });
 
@@ -790,7 +790,6 @@ export const scheduleRound2 = ah(async (req, res) => {
       dueAt: deadline,
       durationMinutes: dur,
       status: "INVITED",
-      inviteSentAt: new Date(),
     },
   });
 
@@ -843,6 +842,20 @@ export const getRound2State = ah(async (req, res) => {
     },
   });
 
+  if (project?.status === "INVITED" && !project.startedAt && !project.submittedAt) {
+    if (candidateLinkExpired(project.inviteSentAt, project.candidateOpenedAt)) {
+      throw new HttpError(410, "assessment_link_expired");
+    }
+    if (project.inviteSentAt && !project.candidateOpenedAt) {
+      const openedAt = new Date();
+      await prisma.technicalProjectAssessment.updateMany({
+        where: { id: project.id, candidateOpenedAt: null },
+        data: { candidateOpenedAt: openedAt },
+      });
+      project.candidateOpenedAt = openedAt;
+    }
+  }
+
   res.json({ ok: true, project });
 });
 
@@ -858,6 +871,9 @@ export const startRound2 = ah(async (req, res) => {
     where: { applicationId: appId, tenantId: tenant.id },
   });
   if (!project) throw notFound("round2_project");
+  if (candidateLinkExpired(project.inviteSentAt, project.candidateOpenedAt)) {
+    throw new HttpError(410, "assessment_link_expired");
+  }
 
   if (project.submittedAt) {
     return res.status(409).json({ error: "Round 2 project has already been submitted." });
@@ -868,6 +884,7 @@ export const startRound2 = ah(async (req, res) => {
     data: {
       status: "IN_PROGRESS",
       startedAt: project.startedAt || new Date(),
+      ...(project.inviteSentAt && !project.candidateOpenedAt ? { candidateOpenedAt: new Date() } : {}),
     },
   });
 
@@ -897,6 +914,9 @@ export const submitRound2 = ah(async (req, res) => {
   if (!app || !app.technicalProject) throw notFound("round2_project");
 
   const project = app.technicalProject;
+  if (candidateLinkExpired(project.inviteSentAt, project.candidateOpenedAt)) {
+    throw new HttpError(410, "assessment_link_expired");
+  }
   const taskSpec = project.taskSpec as unknown as Round2TaskSpec;
   const files: SubmissionFile[] = Array.isArray(submissionFiles) ? submissionFiles : [];
 

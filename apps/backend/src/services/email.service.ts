@@ -43,6 +43,45 @@ export interface SendOptions {
   throwOnError?: boolean;
 }
 
+async function markCandidateLinkSent(
+  opts: SendOptions & { applicationId?: string },
+  sentAt: Date,
+) {
+  if (!opts.applicationId) return;
+
+  if (opts.template === "assessment_invited" || opts.template === "shortlisted") {
+    const inviteId = /\/assessments\/([^/?#]+)/.exec(opts.path ?? "")?.[1];
+    if (inviteId) {
+      await prisma.assessmentInvite.updateMany({
+        where: { id: decodeURIComponent(inviteId), applicationId: opts.applicationId },
+        data: { emailSentAt: sentAt },
+      });
+    }
+    return;
+  }
+
+  if (opts.template === "round2_invited") {
+    await prisma.technicalProjectAssessment.updateMany({
+      where: { applicationId: opts.applicationId },
+      data: { inviteSentAt: sentAt },
+    });
+    return;
+  }
+
+  const sequence =
+    opts.template === "interview_invited"
+      ? 2
+      : opts.template === "round2_passed" || opts.template === "round3_invited"
+        ? 3
+        : null;
+  if (sequence !== null) {
+    await prisma.interviewRound.updateMany({
+      where: { applicationId: opts.applicationId, sequence },
+      data: { emailSentAt: sentAt },
+    });
+  }
+}
+
 export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; messageId?: string; error?: string }> {
   const cat = catalogs[opts.locale ?? "en"] ?? en;
   const t = cat[opts.template] as { subject: string; heading: string; body: string; highlight?: string } | undefined;
@@ -95,6 +134,7 @@ export async function sendTrackedTemplate(
   if (opts.dedupKey) {
     const existing = await prisma.emailLog.findUnique({ where: { dedupKey: opts.dedupKey } });
     if (existing && existing.status === "SENT") {
+      await markCandidateLinkSent(opts, existing.sentAt ?? new Date());
       return { sent: false, skipped: true };
     }
   }
@@ -120,6 +160,7 @@ export async function sendTrackedTemplate(
         dedupKey: opts.dedupKey,
       },
     });
+    await markCandidateLinkSent(opts, new Date());
     return { sent: true };
   } catch (err: any) {
     const msg = String(err?.message || err);

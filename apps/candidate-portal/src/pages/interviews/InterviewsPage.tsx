@@ -18,6 +18,7 @@ export interface StoredRoundData {
   type: "ASSIGNMENT_DEFENSE" | "LIVEKIT_VIDEO" | "LEADERSHIP_SCENARIO";
   durationMinutes: number;
   status: "AWAITING_BOOKING" | "SCHEDULED" | "ASSIGNMENT_SUBMITTED" | "COMPLETED" | "LOCKED";
+  linkExpired?: boolean;
   scheduledStart?: string | null;
   scheduledEnd?: string | null;
   bookedSlotLabel?: string | null;
@@ -376,6 +377,7 @@ export function InterviewsPage() {
         type: "ASSIGNMENT_DEFENSE",
         durationMinutes: 60,
         status: r1Status,
+        linkExpired: q.data?.find((r) => r.sequence === 1)?.linkExpired,
         scheduledStart: r1Start,
         scheduledEnd: r1End,
         bookedSlotLabel: r1SlotLabel,
@@ -397,6 +399,7 @@ export function InterviewsPage() {
         type: "ASSIGNMENT_DEFENSE",
         durationMinutes: 45,
         status: r2Status,
+        linkExpired: q.data?.find((r) => r.sequence === 2)?.linkExpired,
         scheduledStart: r2Start,
         scheduledEnd: r2End,
         jobTitle: jobRole,
@@ -417,6 +420,7 @@ export function InterviewsPage() {
         type: "LEADERSHIP_SCENARIO",
         durationMinutes: 45,
         status: r3Status,
+        linkExpired: q.data?.find((r) => r.sequence === 3)?.linkExpired,
         scheduledStart: r3Start,
         scheduledEnd: r3End,
         jobTitle: jobRole,
@@ -630,7 +634,9 @@ export function InterviewsPage() {
                   </div>
 
                   <div className="flex flex-row md:flex-col items-center md:items-end justify-between w-full md:w-auto gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-line-soft">
-                    {r.status === "LOCKED" ? (
+                    {r.linkExpired ? (
+                      <Pill tone="amber">{t("interviews.linkExpiredTitle")}</Pill>
+                    ) : r.status === "LOCKED" ? (
                       <span className="rounded-full bg-line-soft text-ink-muted text-xs font-semibold px-3 py-1 border border-line">
                         {r.sequence === 2 ? "Locked · Round 1 Pending" : "Locked · Round 2 Pending"}
                       </span>
@@ -650,6 +656,14 @@ export function InterviewsPage() {
                       {(() => {
                         const isAssessment = r.id === "round-1" || r.id === "round-2";
                         const targetAssessmentLink = r.id === "round-2" ? practicalAssessmentLinkR2 : practicalAssessmentLink;
+
+                        if (r.linkExpired) {
+                          return (
+                            <p className="max-w-xs text-right text-xs leading-relaxed text-ink-muted">
+                              {t("interviews.linkExpiredBody")}
+                            </p>
+                          );
+                        }
 
                         if (r.status === "LOCKED") {
                           return (

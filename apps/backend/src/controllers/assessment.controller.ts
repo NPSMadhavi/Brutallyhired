@@ -10,16 +10,30 @@ import { tenantOf, userOf } from "../utils/request.js";
 import { addMs, minutes } from "../utils/time.js";
 
 const GRACE_MS = 30_000;
+const LINK_OPEN_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 
-async function ownedInvite(req: express.Request, id: string) {
+async function ownedInvite(req: express.Request, id: string, markOpened = false) {
   const invite = await prisma.assessmentInvite.findFirst({
     where: { id, application: { userId: userOf(req).id, tenantId: tenantOf(req).id } },
     include: { template: { include: { questions: true } }, attempt: true, application: true },
   });
   if (!invite) throw notFound("assessment");
-  if (invite.status === "INVITED" && invite.dueAt < new Date()) {
+  const now = new Date();
+  const unopenedLinkExpired =
+    invite.status === "INVITED" &&
+    invite.emailSentAt !== null &&
+    invite.candidateOpenedAt === null &&
+    invite.emailSentAt.getTime() + LINK_OPEN_TTL_MS <= now.getTime();
+  if (invite.status === "INVITED" && (unopenedLinkExpired || invite.dueAt < now)) {
     await prisma.assessmentInvite.update({ where: { id: invite.id }, data: { status: "EXPIRED" } });
     invite.status = "EXPIRED";
+  } else if (markOpened && invite.status === "INVITED" && invite.candidateOpenedAt === null) {
+    const openedAt = new Date();
+    await prisma.assessmentInvite.updateMany({
+      where: { id: invite.id, status: "INVITED", candidateOpenedAt: null },
+      data: { candidateOpenedAt: openedAt },
+    });
+    invite.candidateOpenedAt = openedAt;
   }
   return invite;
 }
@@ -72,11 +86,11 @@ export const listAssessments = ah(async (req, res) => {
 });
 
 export const getAssessment = ah(async (req, res) => {
-  res.json(inviteDto(await ownedInvite(req, req.params.id!)));
+  res.json(inviteDto(await ownedInvite(req, req.params.id!, true)));
 });
 
 export const startAttempt = ah(async (req, res) => {
-  const invite = await ownedInvite(req, req.params.id!);
+  const invite = await ownedInvite(req, req.params.id!, true);
   if (invite.status === "IN_PROGRESS" && invite.attempt && !invite.attempt.submittedAt) {
     return res.json(attemptDto(await ownedAttempt(req, invite.attempt.id)));
   }

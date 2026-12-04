@@ -42,6 +42,7 @@ export async function sendEmailNotification({
   recipientName,
   stage,
   jobTitle,
+  applicationId,
   portalPath,
   tenantSlug = "brutallyhired",
   customHeading,
@@ -55,6 +56,7 @@ export async function sendEmailNotification({
   recipientName: string;
   stage: "SHORTLISTED" | "ASSESSMENT" | "TEST_SUBMITTED" | "INTERVIEW" | "OFFER" | "HIRED" | "REJECTED" | "ON_HOLD";
   jobTitle: string;
+  applicationId?: string;
   portalPath: string;
   tenantSlug?: string;
   customHeading?: string;
@@ -176,11 +178,13 @@ export async function sendEmailNotification({
       },
       body: JSON.stringify({
         to,
+        applicationId,
         template: templateKey,
         vars: {
           jobTitle,
           assessmentTitle: "Senior Full-Stack & Architecture Challenge",
           roundTitle: roundTitle || "System Architecture & Technical Round",
+          roundNumber,
           dueAt: "in 3 days",
           durationMinutes: 45,
           respondBy: "7 days",

@@ -15,6 +15,7 @@ import { Arrow, Calendar, Check, ChevronLeft, Clock, Video } from "@/components/
 import { Avatar } from "@/components/ui/misc";
 import { sendEmailNotification } from "@/lib/emailService";
 import { useFormat } from "@/lib/format";
+import { ApiError } from "@/lib/api";
 
 const JOIN_EARLY_MINUTES = 5;
 
@@ -600,6 +601,30 @@ export function InterviewPage() {
 
   const scheduledStart = bookedSlotInfo?.start || new Date().toISOString();
   const scheduledEnd = bookedSlotInfo?.end || new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+  if (q.error instanceof ApiError && q.error.code === "interview_link_expired") {
+    return (
+      <div className="mx-auto max-w-xl py-10">
+        <div className="card flex flex-col items-center gap-4 p-10 text-center bg-white border border-line rounded-2xl shadow-xs">
+          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+            <Clock size={22} />
+          </span>
+          <div className="space-y-1.5">
+            <h1 className="text-xl font-bold text-ink">{t("interviews.linkExpiredTitle")}</h1>
+            <p className="text-sm text-ink-muted max-w-sm mx-auto leading-relaxed">
+              {t("interviews.linkExpiredBody")}
+            </p>
+          </div>
+          <Link
+            to={`/${tenant.slug}/applications/${appId}`}
+            className="mt-1 rounded-xl bg-[#0F5C46] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 transition-opacity no-underline"
+          >
+            {t("common.backToOverview")}
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (isRound1 || isRound2) {
     return (

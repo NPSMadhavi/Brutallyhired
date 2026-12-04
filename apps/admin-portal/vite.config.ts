@@ -6,6 +6,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, path.resolve(__dirname, "../.."), "");
   const apiTarget = env.API_ORIGIN || "http://localhost:4000";
   return {
+    base: "/admin/",
     plugins: [react()],
     envDir: path.resolve(__dirname, "../.."),
     resolve: { alias: { "@": path.resolve(__dirname, "src") } },
@@ -17,6 +18,11 @@ export default defineConfig(({ mode }) => {
         "/socket.io": { target: apiTarget, ws: true, changeOrigin: false },
       },
     },
-    build: { sourcemap: true, chunkSizeWarningLimit: 1200 },
+    build: {
+      outDir: "../candidate-portal/dist/admin",
+      emptyOutDir: false,
+      sourcemap: true,
+      chunkSizeWarningLimit: 1200,
+    },
   };
 });

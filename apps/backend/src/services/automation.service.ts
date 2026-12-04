@@ -677,11 +677,6 @@ export async function dispatchRound1IfWithinWindow(inviteId: string): Promise<bo
   // Ensure 20 questions are generated before sending/starting exam
   await ensureRound1QuestionsGenerated(invite.id, 20);
 
-  await prisma.assessmentInvite.update({
-    where: { id: invite.id },
-    data: { emailSentAt: new Date() },
-  });
-
   await prisma.application.update({
     where: { id: app.id },
     data: { stage: "ASSESSMENT" },

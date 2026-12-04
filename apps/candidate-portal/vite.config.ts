@@ -7,6 +7,7 @@ export default defineConfig(({ mode }) => {
   const rawTarget = env.API_ORIGIN || "http://127.0.0.1:4000";
   const apiTarget = rawTarget.replace("localhost", "127.0.0.1");
   return {
+    base: "/",
     plugins: [react()],
     envDir: path.resolve(__dirname, "../.."),
     resolve: { alias: { "@": path.resolve(__dirname, "src") } },
@@ -67,6 +68,6 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
-    build: { sourcemap: true, chunkSizeWarningLimit: 1200 },
+    build: { outDir: "dist", emptyOutDir: true, sourcemap: true, chunkSizeWarningLimit: 1200 },
   };
 });

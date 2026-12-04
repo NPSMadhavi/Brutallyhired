@@ -41,7 +41,7 @@ export async function publishMilestone(opts: {
   emitToUser(app.userId, SOCKET_EVENTS.applicationUpdated, { tenantSlug: app.tenant.slug, applicationId: app.id });
 
   if (opts.email !== false) {
-    await sendTemplate({
+    const result = await sendTemplate({
       to: app.user.email,
       template: opts.type as TemplateKey,
       tenant: app.tenant,
@@ -50,6 +50,18 @@ export async function publishMilestone(opts: {
       attachments: opts.email?.attachments,
       path: opts.path ?? `/${app.tenant.slug}/applications/${app.id}`,
     });
+    if (result.sent && opts.type === "assessment_invited" && typeof opts.data?.inviteId === "string") {
+      await prisma.assessmentInvite.updateMany({
+        where: { id: opts.data.inviteId, applicationId: app.id },
+        data: { emailSentAt: new Date() },
+      });
+    }
+    if (result.sent && opts.type === "interview_invited" && typeof opts.data?.roundId === "string") {
+      await prisma.interviewRound.updateMany({
+        where: { id: opts.data.roundId, applicationId: app.id },
+        data: { emailSentAt: new Date() },
+      });
+    }
   }
 }
 

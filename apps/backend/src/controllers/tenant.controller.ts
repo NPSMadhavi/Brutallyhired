@@ -51,6 +51,62 @@ export const getJob = ah(async (req, res) => {
   res.json(jobPublic(job));
 });
 
+async function markCandidateInviteSent(
+  tenantId: string,
+  recipient: string,
+  template: string,
+  path: string | undefined,
+  vars: Record<string, unknown> | undefined,
+  requestedApplicationId: string | undefined,
+  sentAt: Date,
+) {
+  const assessmentPath = /\/applications\/([^/]+)\/assessments\/([^/?#]+)/.exec(path ?? "");
+  const interviewPath = /\/applications\/([^/]+)\/interviews(?:\/([^/?#]+))?/.exec(path ?? "");
+  const applicationId = assessmentPath?.[1] ?? interviewPath?.[1] ?? requestedApplicationId;
+  if (!applicationId) return;
+
+  const application = await prisma.application.findFirst({
+    where: { id: applicationId, tenantId, user: { email: recipient.toLowerCase().trim() } },
+    select: { id: true },
+  });
+  if (!application) return;
+
+  if ((template === "assessment_invited" || template === "shortlisted") && assessmentPath) {
+    const assessmentRef = assessmentPath[2]!;
+    if (assessmentRef === "round-2") {
+      await prisma.technicalProjectAssessment.updateMany({
+        where: { applicationId: application.id },
+        data: { inviteSentAt: sentAt },
+      });
+    } else {
+      await prisma.assessmentInvite.updateMany({
+        where: { id: assessmentRef, applicationId: application.id },
+        data: { emailSentAt: sentAt },
+      });
+    }
+    return;
+  }
+
+  if (template === "interview_invited") {
+    const roundRef = interviewPath?.[2];
+    const roundNumber = Number(vars?.roundNumber);
+    const sequence = roundRef?.match(/^round-([1-3])$/)?.[1];
+    if (roundRef && !sequence) {
+      await prisma.interviewRound.updateMany({
+        where: { id: roundRef, applicationId: application.id },
+        data: { emailSentAt: sentAt },
+      });
+      return;
+    }
+    const roundSequence = sequence ? Number(sequence) : roundNumber;
+    if (!Number.isInteger(roundSequence) || roundSequence < 1 || roundSequence > 3) return;
+    await prisma.interviewRound.updateMany({
+      where: { applicationId: application.id, sequence: roundSequence },
+      data: { emailSentAt: sentAt },
+    });
+  }
+}
+
 export const sendNotificationEmail = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const {
@@ -61,6 +117,7 @@ export const sendNotificationEmail = ah(async (req, res) => {
     customSubject,
     customHeading,
     customBody,
+    applicationId,
   } = req.body;
 
   if (!to) {
@@ -112,6 +169,18 @@ export const sendNotificationEmail = ah(async (req, res) => {
       body: customBody,
       throwOnError: true,
     });
+
+    if (result.sent) {
+      await markCandidateInviteSent(
+        tenant.id,
+        to,
+        String(template ?? "assessment_invited"),
+        path,
+        vars,
+        typeof applicationId === "string" ? applicationId : undefined,
+        new Date(),
+      );
+    }
 
     res.json({
       ok: true,

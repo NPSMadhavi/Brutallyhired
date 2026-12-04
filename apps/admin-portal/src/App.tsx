@@ -44,11 +44,10 @@ function TenantRoutes() {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <BrowserRouter basename="/admin">
         <Routes>
-          <Route path="/admin" element={<Navigate to="/brutallyhired/dashboard" replace />} />
-          <Route path="/:tenant/*" element={<TenantRoutes />} />
           <Route path="/" element={<Navigate to="/brutallyhired/dashboard" replace />} />
+          <Route path="/:tenant/*" element={<TenantRoutes />} />
           <Route path="*" element={<Navigate to="/brutallyhired/dashboard" replace />} />
         </Routes>
       </BrowserRouter>

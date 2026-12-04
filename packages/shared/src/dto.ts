@@ -167,6 +167,7 @@ export interface InterviewRoundDto {
   preparation: string | null;
   durationMinutes: number;
   status: InterviewStatusKey;
+  linkExpired?: boolean;
   bookByAt: string | null;
   scheduledStart: string | null;
   scheduledEnd: string | null;

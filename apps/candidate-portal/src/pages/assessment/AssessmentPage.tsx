@@ -106,6 +106,7 @@ export function AssessmentPage() {
   const [attempt, setAttempt] = useState<AttemptDto | null>(null);
   const [round2Project, setRound2Project] = useState<Round2ProjectDto | null>(null);
   const [round2Started, setRound2Started] = useState(false);
+  const [round2LinkExpired, setRound2LinkExpired] = useState(false);
   const [round2AiReport, setRound2AiReport] = useState<any>(null);
   const [round1DbInvite, setRound1DbInvite] = useState<any>(null);
   const [finalScore, setFinalScore] = useState<number | null>(null);
@@ -227,8 +228,15 @@ export function AssessmentPage() {
   useEffect(() => {
     if (!appId) return;
     if (isRound2) {
+      setRound2LinkExpired(false);
       fetch(`/api/t/${tenant.slug}/workflow/applications/${appId}/round2`)
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => {
+          if (r.status === 410) {
+            setRound2LinkExpired(true);
+            return null;
+          }
+          return r.ok ? r.json() : null;
+        })
         .then((data) => {
           if (data?.project) {
             setRound2Project(data.project);
@@ -564,6 +572,30 @@ export function AssessmentPage() {
     );
   }
 
+  if (round2LinkExpired || inv.status === "EXPIRED") {
+    return (
+      <div className="mx-auto max-w-xl py-10">
+        <div className="card flex flex-col items-center gap-4 p-10 text-center bg-white border border-line rounded-2xl shadow-xs">
+          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+            <Alert size={22} />
+          </span>
+          <div className="space-y-1.5">
+            <h1 className="text-xl font-bold text-ink">{t("assessment.linkExpiredTitle")}</h1>
+            <p className="text-sm text-ink-muted max-w-sm mx-auto leading-relaxed">
+              {t("assessment.linkExpiredBody")}
+            </p>
+          </div>
+          <Link
+            to={`/${tenant.slug}/applications/${appId}`}
+            className="mt-1 rounded-xl bg-[#0F5C46] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 transition-opacity no-underline"
+          >
+            Back to my application
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const round2UnlockedByAdmin = Boolean(
     isRound2 &&
       (candidateApp?.round2Unlocked ||
@@ -665,6 +697,10 @@ export function AssessmentPage() {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
         });
+        if (res.status === 410) {
+          setRound2LinkExpired(true);
+          return;
+        }
         if (res.ok) {
           const data = await res.json();
           if (data?.project) setRound2Project(data.project);

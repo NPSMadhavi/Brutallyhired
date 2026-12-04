@@ -24,7 +24,7 @@
     "dev:backend": "npm run dev --workspace=@verity/backend",
     "dev:candidate": "npm run dev --workspace=@verity/candidate-portal",
     "dev:admin": "npm run dev --workspace=@verity/admin-portal",
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build --workspace=@verity/db --workspace=@verity/proctoring-contracts --workspace=@verity/shared && npm run build --workspace=@verity/candidate-portal && npm run build --workspace=@verity/admin-portal && npm run build --workspace=@verity/backend",
     "deploy:plesk": "bash scripts/plesk-deploy.sh",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "db:generate": "npm run generate --workspace=@verity/db",

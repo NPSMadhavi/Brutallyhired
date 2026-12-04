@@ -12,13 +12,30 @@ import { addMs, formatInTimeZone, hours, minutes } from "../utils/time.js";
 
 /** Candidates may change a booked time until this long before it starts. */
 const CHANGE_CUTOFF = hours(12);
+const LINK_OPEN_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 
-async function ownedRound(req: Request, id: string) {
+async function ownedRound(req: Request, id: string, markOpened = true) {
   const round = await prisma.interviewRound.findFirst({
     where: { id, application: { userId: userOf(req).id, tenantId: tenantOf(req).id } },
     include: { panelists: true, slots: true, application: { include: { job: true } } },
   });
   if (!round) throw notFound("interview");
+  const now = new Date();
+  const linkExpired =
+    round.status !== "COMPLETED" &&
+    round.status !== "CANCELLED" &&
+    round.emailSentAt !== null &&
+    round.candidateOpenedAt === null &&
+    round.emailSentAt.getTime() + LINK_OPEN_TTL_MS <= now.getTime();
+  if (linkExpired) throw new HttpError(410, "interview_link_expired");
+  if (markOpened && round.candidateOpenedAt === null) {
+    const openedAt = new Date();
+    await prisma.interviewRound.updateMany({
+      where: { id: round.id, candidateOpenedAt: null },
+      data: { candidateOpenedAt: openedAt },
+    });
+    round.candidateOpenedAt = openedAt;
+  }
   return round;
 }
 
@@ -37,6 +54,23 @@ function icsFor(round: Awaited<ReturnType<typeof ownedRound>>, tenantName: strin
 }
 
 export const listInterviews = ah(async (req, res) => {
+  const openedAt = new Date();
+  const linkOpenedAfter = new Date(openedAt.getTime() - LINK_OPEN_TTL_MS);
+  const application = await prisma.application.findFirst({
+    where: { id: req.params.appId, userId: userOf(req).id, tenantId: tenantOf(req).id },
+    select: { id: true },
+  });
+  if (application) {
+    await prisma.interviewRound.updateMany({
+      where: {
+        applicationId: application.id,
+        status: { notIn: ["COMPLETED", "CANCELLED"] },
+        emailSentAt: { gt: linkOpenedAfter },
+        candidateOpenedAt: null,
+      },
+      data: { candidateOpenedAt: openedAt },
+    });
+  }
   const rounds = await prisma.interviewRound.findMany({
     where: {
       applicationId: req.params.appId,
@@ -50,7 +84,7 @@ export const listInterviews = ah(async (req, res) => {
 });
 
 export const getInterview = ah(async (req, res) => {
-  const round = await ownedRound(req, req.params.id!);
+  const round = await ownedRound(req, req.params.id!, true);
   res.json(interviewDto(round, await total(round.applicationId)));
 });
 
