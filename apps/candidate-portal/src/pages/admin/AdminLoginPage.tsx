@@ -10,7 +10,7 @@ import { initials } from "@/lib/format";
 export function AdminLoginPage() {
   const tenant = useTenantCtx();
   const navigate = useNavigate();
-  const returnTo = window.location.pathname === "/admin" ? "/admin" : `/${tenant.slug}/admin`;
+  const returnTo = "/admin";
   const login = useAdminPasswordLogin();
   const reset = useRequestAdminPasswordReset();
   const [email, setEmail] = useState("");

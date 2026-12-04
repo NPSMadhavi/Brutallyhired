@@ -74,7 +74,7 @@ const router = createBrowserRouter([
       },
     ],
   },
-  { path: "/admin/login", element: <AdminDashboard /> },
+  { path: "/admin/login", element: <Navigate to="/admin" replace /> },
   { path: "/admin/reset-password", element: <AdminResetPasswordPage /> },
   {
     path: "/admin/interview-room",
@@ -85,7 +85,7 @@ const router = createBrowserRouter([
     ),
   },
   { path: "/admin", element: <AdminDashboard /> },
-  { path: "/admin/*", element: <AdminDashboard /> },
+  { path: "/admin/*", element: <Navigate to="/admin" replace /> },
   { path: "/dashboard", element: <AdminDashboard /> },
   { path: "/auth/error", element: <AuthErrorPage /> },
   { path: "/auth/link/:intentId", element: <LinkAccountPage /> },

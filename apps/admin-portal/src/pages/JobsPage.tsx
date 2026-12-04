@@ -124,7 +124,7 @@ export function JobsPage() {
                 </button>
                 <span className="text-line-2">•</span>
                 <a
-                  href={`${window.location.origin}/${tenant.slug}/apply/${job.externalRef}`}
+                  href={`${window.location.origin}/apply/${job.externalRef}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 font-semibold text-ink-2 hover:text-brand hover:underline"
@@ -167,11 +167,11 @@ export function JobsPage() {
               <div className="min-w-0 pr-3">
                 <span className="font-semibold text-ink block">Public Candidate Apply URL:</span>
                 <span className="text-ink-muted truncate block font-mono text-[11px]">
-                  {window.location.origin}/{tenant.slug}/apply/{viewJob.externalRef}
+                  {window.location.origin}/apply/{viewJob.externalRef}
                 </span>
               </div>
               <a
-                href={`${window.location.origin}/${tenant.slug}/apply/${viewJob.externalRef}`}
+                href={`${window.location.origin}/apply/${viewJob.externalRef}`}
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center gap-1 font-bold text-brand hover:underline shrink-0"

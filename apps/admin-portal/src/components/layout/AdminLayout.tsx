@@ -22,7 +22,7 @@ import { AdminLoginPage } from "@/pages/AdminLoginPage";
 
 export function AdminLayout() {
   const { tenant } = useTenant();
-  const base = `/${tenant.slug}`;
+  const base = "";
   const queryClient = useQueryClient();
   const me = useQuery({
     queryKey: ["me"],
@@ -32,7 +32,7 @@ export function AdminLayout() {
     mutationFn: () => api<void>("/auth/logout", { method: "POST" }),
     onSuccess: () => {
       queryClient.clear();
-      window.location.assign(`/${tenant.slug}/signin?returnTo=${encodeURIComponent(`/${tenant.slug}/admin`)}`);
+      void queryClient.invalidateQueries({ queryKey: ["me"] });
     },
   });
   const membership = me.data?.staffOf.find((staff) => staff.tenantSlug === tenant.slug);
@@ -118,7 +118,7 @@ export function AdminLayout() {
         {/* Sidebar Footer */}
         <div className="space-y-3 border-t border-line pt-4">
           <a
-            href={`/${tenant.slug}/`}
+            href="/"
             target="_blank"
             rel="noreferrer"
             className="flex items-center justify-between rounded-xl border border-line-2 bg-canvas px-3 py-2 text-xs font-semibold text-ink-2 no-underline hover:border-brand hover:text-brand transition-all"

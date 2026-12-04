@@ -88,14 +88,14 @@ export function DashboardPage() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <Link
-            to={`/${tenant.slug}/jobs`}
+            to="/jobs"
             className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-brand-fg no-underline hover:brightness-95 shadow-sm"
           >
             <Plus size={18} />
             Post New Job
           </Link>
           <Link
-            to={`/${tenant.slug}/applications`}
+            to="/applications"
             className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-line-2 bg-white px-4 text-sm font-semibold text-ink no-underline hover:bg-canvas"
           >
             <Users size={18} />
@@ -142,7 +142,7 @@ export function DashboardPage() {
           subtitle="Real-time distribution of candidates along the hiring journey"
           action={
             <Link
-              to={`/${tenant.slug}/applications`}
+              to="/applications"
               className="text-xs font-semibold text-brand no-underline hover:underline flex items-center gap-1"
             >
               Full Pipeline View <Arrow size={14} />
@@ -264,7 +264,7 @@ export function DashboardPage() {
                           <td className="py-3.5 text-xs text-ink-muted">{formatRelative(app.submittedAt)}</td>
                           <td className="py-3.5 pr-2 text-right">
                             <Link
-                              to={`/${tenant.slug}/applications`}
+                              to="/applications"
                               className="inline-flex items-center gap-1 rounded-lg border border-line-2 bg-white px-2.5 py-1 text-xs font-semibold text-ink-2 no-underline hover:border-brand hover:text-brand"
                             >
                               Review
@@ -294,7 +294,7 @@ export function DashboardPage() {
               </div>
             </div>
             <Link
-              to={`/${tenant.slug}/settings`}
+              to="/settings"
               className="text-xs font-semibold text-brand no-underline hover:underline whitespace-nowrap ml-4"
             >
               Configure Threshold →
@@ -356,7 +356,7 @@ export function DashboardPage() {
                 <p className="text-xs text-ink-muted">{jobs.filter((j) => j.status === "OPEN").length} positions receiving candidates</p>
               </div>
               <Link
-                to={`/${tenant.slug}/jobs`}
+                to="/jobs"
                 className="text-xs font-semibold text-brand no-underline hover:underline"
               >
                 View all

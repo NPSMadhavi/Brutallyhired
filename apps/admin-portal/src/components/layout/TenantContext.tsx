@@ -10,7 +10,7 @@ export type TenantAdminInfo = TenantPublic & {
 
 export const DEFAULT_TENANT: TenantAdminInfo = {
   slug: "brutallyhired",
-  name: "Brutallyhired",
+  name: "Talentra AI",
   logoUrl: null,
   brandColor: "#094c3c",
   careersUrl: null,
