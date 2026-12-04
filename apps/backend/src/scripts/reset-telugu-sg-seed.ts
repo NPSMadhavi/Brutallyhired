@@ -202,9 +202,11 @@ async function main() {
       });
     }
 
-    await prisma.candidateProfile.upsert({
+    await prisma.candidate.upsert({
       where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
       update: {
+        email: user.email,
+        displayName: c.name,
         firstName: c.name.split(" ")[0] || "Candidate",
         lastName: c.name.split(" ").slice(1).join(" "),
         phone: c.phone,
@@ -213,6 +215,8 @@ async function main() {
       create: {
         userId: user.id,
         tenantId: tenant.id,
+        email: user.email,
+        displayName: c.name,
         firstName: c.name.split(" ")[0] || "Candidate",
         lastName: c.name.split(" ").slice(1).join(" "),
         phone: c.phone,

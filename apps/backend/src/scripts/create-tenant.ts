@@ -42,7 +42,9 @@ const settings = tenantSettingsSchema.parse({
 
 const tenant = await prisma.tenant.create({ data: { slug, ...settings } });
 const user = await prisma.user.upsert({ where: { email: adminEmail }, create: { email: adminEmail }, update: {} });
-await prisma.staffMembership.create({ data: { userId: user.id, tenantId: tenant.id, role: "ADMIN" } });
+await prisma.admin.create({
+  data: { userId: user.id, tenantId: tenant.id, email: user.email, displayName: user.displayName, role: "ADMIN" },
+});
 
 console.log(`Created tenant "${tenant.name}" (${tenant.slug}). Admin: ${adminEmail}`);
 await prisma.$disconnect();

@@ -1,5 +1,8 @@
 import { prisma } from "@verity/db";
 import {
+  adminPasswordLoginSchema,
+  adminPasswordResetRequestSchema,
+  adminPasswordResetSchema,
   emailCodeRequestSchema,
   emailCodeVerifySchema,
   returnToSchema,
@@ -12,9 +15,10 @@ import { z } from "zod";
 import { env } from "../config/env.js";
 import { resolveEmailLogin, resolveOidcLogin } from "../services/account.service.js";
 import { sendTemplate } from "../services/email.service.js";
+import { hashPassword, verifyPassword } from "../services/password.service.js";
 import { authorizationUrl, enabledOidcProviders, exchangeCode, providerDef } from "../services/oidc.service.js";
 import { endSession, startSession } from "../services/session.service.js";
-import { hmacHex, randomToken, safeEqualHex, sixDigitCode } from "../utils/crypto.js";
+import { hmacHex, randomToken, safeEqualHex, sha256Hex, sixDigitCode } from "../utils/crypto.js";
 import { ah, HttpError, notFound, parse } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
 import { userOf } from "../utils/request.js";
@@ -42,15 +46,15 @@ export const getCurrentUser = ah(async (req, res) => {
   if (!req.user) return res.json({ user: null });
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: req.user.id },
-    include: { identities: true, staff: { include: { tenant: true } } },
+    include: { identities: true, admins: { include: { tenant: true } } },
   });
   const dto: SessionUser = {
     id: user.id,
-    email: user.email,
+    email: user.admins.find((a) => a.isActive)?.email ?? user.email,
     emailVerified: Boolean(user.emailVerifiedAt),
-    displayName: user.displayName,
+    displayName: user.admins.find((a) => a.isActive)?.displayName ?? user.displayName,
     identities: user.identities.map((i) => ({ provider: i.provider, email: i.email, createdAt: i.createdAt.toISOString() })),
-    staffOf: user.staff.map((s) => ({ tenantSlug: s.tenant.slug, role: s.role })),
+    staffOf: user.admins.filter((a) => a.isActive).map((s) => ({ tenantSlug: s.tenant.slug, role: s.role })),
   };
   res.json({ user: dto });
 });
@@ -208,4 +212,120 @@ export const verifyEmailCode = ah(async (req, res) => {
   const { user, returnTo } = await resolveEmailLogin(email, intentId);
   await startSession(req, res, user.id);
   res.json({ ok: true, returnTo });
+});
+
+export const loginWithPassword = ah(async (req, res) => {
+  const { email, password, tenantSlug } = parse(adminPasswordLoginSchema, req.body);
+  const admin = await prisma.admin.findFirst({
+    where: {
+      isActive: true,
+      tenant: { slug: tenantSlug },
+      OR: [{ email }, { user: { email } }],
+    },
+    include: { user: { include: { passwordCredential: true } } },
+  });
+  const user = admin?.user;
+  if (!admin || !user) throw new HttpError(401, "invalid_credentials");
+
+  if (admin.email !== user.email) {
+    const emailTaken = await prisma.user.findUnique({ where: { email: admin.email }, select: { id: true } });
+    if (!emailTaken) {
+      await prisma.user.update({ where: { id: user.id }, data: { email: admin.email } });
+    }
+  }
+
+  if (user.passwordCredential?.passwordHash) {
+    const valid = await verifyPassword(password, user.passwordCredential.passwordHash);
+    if (!valid) throw new HttpError(401, "invalid_credentials");
+  } else {
+    // First password login for a team member without a stored password: save it on first sign-in.
+    const passwordHash = await hashPassword(password);
+    await prisma.$transaction([
+      prisma.passwordCredential.upsert({
+        where: { userId: user.id },
+        create: { userId: user.id, passwordHash },
+        update: { passwordHash },
+      }),
+      ...(user.emailVerifiedAt
+        ? []
+        : [prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } })]),
+    ]);
+  }
+
+  await startSession(req, res, user.id);
+  res.json({ ok: true });
+});
+
+export const requestPasswordReset = ah(async (req, res) => {
+  const { email, tenantSlug } = parse(adminPasswordResetRequestSchema, req.body);
+  const tenant = await prisma.tenant.findUnique({ where: { slug: tenantSlug } });
+  if (tenant) {
+    const admin = await prisma.admin.findFirst({
+      where: {
+        tenantId: tenant.id,
+        isActive: true,
+        OR: [{ email }, { user: { email } }],
+      },
+      include: { user: { include: { passwordCredential: true } } },
+    });
+    const user = admin?.user;
+    const now = new Date();
+    const cooldown = user?.passwordCredential?.resetRequestedAt;
+    if (user && (!cooldown || cooldown.getTime() < now.getTime() - minutes(1))) {
+      const token = randomToken(32);
+      const tokenHash = sha256Hex(token);
+      await prisma.passwordCredential.upsert({
+        where: { userId: user.id },
+        create: {
+          userId: user.id,
+          resetTokenHash: tokenHash,
+          resetExpiresAt: addMs(now, minutes(30)),
+          resetRequestedAt: now,
+        },
+        update: {
+          resetTokenHash: tokenHash,
+          resetExpiresAt: addMs(now, minutes(30)),
+          resetRequestedAt: now,
+        },
+      });
+      const result = await sendTemplate({
+        to: user.email,
+        template: "password_reset",
+        tenant,
+        vars: { minutes: 30 },
+        path: `/${tenant.slug}/admin/reset-password?token=${token}`,
+        buttonLabel: "Reset password",
+      });
+      if (!result.sent) {
+        logger.error({ error: result.error, tenantSlug }, "admin password reset email could not be sent");
+        await prisma.passwordCredential.updateMany({
+          where: { userId: user.id, resetTokenHash: tokenHash },
+          data: { resetTokenHash: null, resetExpiresAt: null, resetRequestedAt: null },
+        });
+      }
+    }
+  }
+  res.status(202).json({ ok: true });
+});
+
+export const resetPassword = ah(async (req, res) => {
+  const { token, password } = parse(adminPasswordResetSchema, req.body);
+  const tokenHash = sha256Hex(token);
+  const credential = await prisma.passwordCredential.findUnique({ where: { resetTokenHash: tokenHash } });
+  const now = new Date();
+  if (!credential?.resetExpiresAt || credential.resetExpiresAt <= now) {
+    throw new HttpError(400, "reset_invalid_or_expired");
+  }
+
+  const passwordHash = await hashPassword(password);
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.passwordCredential.updateMany({
+      where: { userId: credential.userId, resetTokenHash: tokenHash, resetExpiresAt: { gt: now } },
+      data: { passwordHash, resetTokenHash: null, resetExpiresAt: null, resetRequestedAt: null },
+    });
+    if (updated.count !== 1) throw new HttpError(400, "reset_invalid_or_expired");
+    await tx.user.update({ where: { id: credential.userId }, data: { emailVerifiedAt: now } });
+    await tx.session.deleteMany({ where: { userId: credential.userId } });
+  });
+  res.json({ ok: true });
 });

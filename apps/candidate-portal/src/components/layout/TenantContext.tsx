@@ -1,5 +1,5 @@
 import type { TenantPublic } from "@verity/shared";
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useMemo } from "react";
 import { Outlet, useParams } from "react-router-dom";
 import { useTenant } from "@/api/hooks";
 import { ErrorState, PageLoader } from "@/components/ui/feedback";
@@ -7,7 +7,7 @@ import { applyBrand } from "@/lib/brand";
 
 export const DEFAULT_TENANT: TenantPublic = {
   slug: "brutallyhired",
-  name: "Talentra AI",
+  name: "TalentraAI",
   logoUrl: null,
   brandColor: "#094c3c",
   careersUrl: null,
@@ -29,13 +29,17 @@ export function useTenantCtx(): TenantPublic {
 export function TenantLayout() {
   const { tenant: slug = "" } = useParams();
   const q = useTenant(slug);
+  const tenant = useMemo(
+    () => q.data && q.data.slug === DEFAULT_TENANT.slug ? { ...q.data, name: DEFAULT_TENANT.name } : q.data,
+    [q.data],
+  );
 
   useEffect(() => {
-    if (q.data) {
-      applyBrand(q.data.brandColor);
-      document.title = q.data.name;
+    if (tenant) {
+      applyBrand(tenant.brandColor);
+      document.title = tenant.name;
     }
-  }, [q.data]);
+  }, [tenant]);
 
   if (q.isPending) return <PageLoader />;
   if (q.isError) {
@@ -52,8 +56,9 @@ export function TenantLayout() {
       </main>
     );
   }
+  if (!tenant) return <PageLoader />;
   return (
-    <TenantCtx.Provider value={q.data}>
+    <TenantCtx.Provider value={tenant}>
       <Outlet />
     </TenantCtx.Provider>
   );

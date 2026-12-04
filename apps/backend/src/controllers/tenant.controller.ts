@@ -32,57 +32,21 @@ export const listJobs = ah(async (req, res) => {
   res.json(jobs.map(jobPublic));
 });
 
-export const deleteApplicationDirect = ah(async (req, res) => {
-  const tenant = tenantOf(req);
-  const { id } = req.params;
-  if (!id) {
-    return res.status(400).json({ error: "Missing application id" });
-  }
-  await prisma.application.deleteMany({
-    where: {
-      tenantId: tenant.id,
-      OR: [
-        { id },
-        { user: { email: id.toLowerCase().trim() } },
-      ],
-    },
-  });
-  res.json({ ok: true, deleted: id });
-});
-
 export const getJob = ah(async (req, res) => {
   const tenant = tenantOf(req);
-  const ref = req.params.ref || "software-developer";
+  const ref = req.params.ref;
+  if (!ref) throw notFound("job");
 
-  let job = await prisma.job.findFirst({
+  const job = await prisma.job.findFirst({
     where: {
       tenantId: tenant.id,
       status: "OPEN",
-      OR: [{ externalRef: ref }, { id: ref }],
+      externalRef: ref,
     },
     include: { questions: true },
   });
 
-  if (!job) {
-    const rawTitle = ref
-      .replace(/-/g, " ")
-      .replace(/\b\w/g, (l) => l.toUpperCase());
-
-    job = await prisma.job.create({
-      data: {
-        tenantId: tenant.id,
-        externalRef: ref,
-        title: rawTitle || "Software Developer",
-        department: "Engineering",
-        location: "Hybrid / Flexible",
-        employmentType: "Full-time",
-        workplaceType: "HYBRID",
-        summary: `We are seeking an experienced ${rawTitle || "Software Developer"} to join our Engineering team.`,
-        status: "OPEN",
-      },
-      include: { questions: true },
-    });
-  }
+  if (!job) throw notFound("job");
 
   res.json(jobPublic(job));
 });
@@ -2234,7 +2198,7 @@ export const getSharedAdminState = ah(async (req, res) => {
           const dbApps = await prisma.application.findMany({
             where: { tenantId: tenant.id },
             include: {
-              user: { include: { profiles: { where: { tenantId: tenant.id }, take: 1 } } },
+              user: { include: { candidates: { where: { tenantId: tenant.id }, take: 1 } } },
               job: true,
               scores: { orderBy: { createdAt: "desc" }, take: 1 },
             },
@@ -2242,7 +2206,7 @@ export const getSharedAdminState = ah(async (req, res) => {
           });
           if (dbApps.length > 0) {
             data.bh_admin_applications = dbApps.map((a) => {
-              const prof = a.user.profiles[0];
+              const prof = a.user.candidates[0];
               const sr = (a.screeningResult || {}) as Record<string, unknown>;
               const scoreVal = a.scores[0]?.total ?? (typeof sr.score === "number" ? sr.score : 80);
               return {

@@ -43,6 +43,17 @@
     outline: 2px solid rgb(var(--brand));
     outline-offset: 2px;
   }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
 }
 
 @layer components {
@@ -60,6 +71,147 @@
 
 }
 
+  .candidate-hero {
+    background: linear-gradient(112deg, #0b5b46 0%, #0c7658 58%, #159c74 100%);
+    box-shadow: 0 20px 36px -24px rgba(11, 79, 60, .65);
+  }
+
+  .candidate-hero::after {
+    content: "";
+    position: absolute;
+    inset: -35% -15%;
+    z-index: 0;
+    background: radial-gradient(ellipse at 56% 100%, rgba(108, 230, 173, .34), transparent 42%);
+    animation: candidate-hero-glow 7s ease-in-out infinite alternate;
+    pointer-events: none;
+  }
+
+  .candidate-hero::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background-image: radial-gradient(rgba(255, 255, 255, .22) .8px, transparent .8px);
+    background-size: 15px 15px;
+    opacity: .35;
+    -webkit-mask-image: linear-gradient(90deg, transparent 20%, #000 100%);
+    mask-image: linear-gradient(90deg, transparent 20%, #000 100%);
+    pointer-events: none;
+  }
+
+  .candidate-hero-word {
+    display: inline-block;
+    margin-right: .22em;
+    animation: candidate-word-reveal .46s cubic-bezier(.22, 1, .36, 1) both;
+  }
+
+  @keyframes candidate-hero-glow {
+    from {
+      transform: translateX(-3%);
+      opacity: .65;
+    }
+
+    to {
+      transform: translateX(3%);
+      opacity: 1;
+    }
+  }
+
+  @keyframes candidate-word-reveal {
+    from {
+      opacity: 0;
+      filter: blur(9px);
+      transform: translateX(12px);
+    }
+
+    to {
+      opacity: 1;
+      filter: blur(0);
+      transform: translateY(0);
+    }
+  }
+
+  .progress-step-enter {
+    animation: progress-step-enter .42s cubic-bezier(.22, 1, .36, 1) both;
+  }
+
+  .progress-track-fill {
+    transform-origin: left center;
+    animation: progress-line-draw .55s cubic-bezier(.22, 1, .36, 1) both;
+  }
+
+  @keyframes progress-step-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(.96);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes progress-line-draw {
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  .progress-node-current::after {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    border: 1px solid rgba(15, 157, 122, .38);
+    border-radius: 9999px;
+    animation: progress-node-pulse 1.8s ease-out infinite;
+  }
+
+  .progress-node-current {
+    box-shadow: 0 0 0 5px rgba(15, 157, 122, .16);
+  }
+
+  @keyframes progress-node-pulse {
+    0% {
+      transform: scale(.8);
+      opacity: .9;
+    }
+
+    100% {
+      transform: scale(1.25);
+      opacity: 0;
+    }
+  }
+
+  .success-check {
+    animation: success-check-pop .55s cubic-bezier(.34, 1.56, .64, 1) both;
+  }
+
+  .success-check svg path,
+  .progress-node-done svg path {
+    stroke-dasharray: 32;
+    stroke-dashoffset: 32;
+    animation: success-check-draw .55s .2s ease-out forwards;
+  }
+
+  @keyframes success-check-pop {
+    from {
+      opacity: 0;
+      transform: scale(.55);
+    }
+
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes success-check-draw {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
 .admin-portal .border-t {
   border-top-color: transparent;
 }
@@ -70,6 +222,15 @@
 
 .admin-portal .divide-y > :not([hidden]) ~ :not([hidden]) {
   border-top-color: transparent;
+}
+
+.admin-portal table thead tr.border-b,
+.admin-portal table thead tr:not(.border-b) {
+  border-bottom: 1px solid #e2ebe6;
+}
+
+.admin-portal table tbody.divide-y > :not([hidden]) ~ :not([hidden]) {
+  border-top-color: #e2ebe6;
 }
 
 .admin-portal hr {

@@ -385,7 +385,7 @@ export function InterviewPage() {
           jobTitle: candidateInfo.jobTitle,
           portalPath: `/${tenant.slug}/applications/${appId}/interviews`,
           tenantSlug: tenant.slug,
-          customSubject: `Practical Assessment Submitted: ${candidateInfo.jobTitle} — Brutallyhired`,
+          customSubject: `Practical Assessment Submitted: ${candidateInfo.jobTitle} — TalentraAI`,
           customHeading: `Practical Assessment Submitted Successfully`,
           customBody: `Dear ${candidateInfo.name}, your practical assessment for ${candidateInfo.jobTitle} has been submitted successfully and received by our system. Our HR team is reviewing your submission. Once approved for Round 1, time slots for Round 2 will be sent to you.`,
         });
@@ -580,7 +580,7 @@ export function InterviewPage() {
           jobTitle: candidateInfo.jobTitle,
           portalPath: `/${tenant.slug}/applications/${appId}/offer`,
           tenantSlug: tenant.slug,
-          customHeading: "Congratulations! You have an official job offer from Brutallyhired",
+          customHeading: "Congratulations! You have an official job offer from TalentraAI",
           customBody:
             "Following your outstanding performance across all 3 technical and leadership interview rounds, we are thrilled to formally extend an offer of employment. Please review your terms, compensation package, and sign in the candidate portal.",
         });

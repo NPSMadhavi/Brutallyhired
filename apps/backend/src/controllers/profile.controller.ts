@@ -3,7 +3,7 @@ import { profileSchema, type ProfileDto } from "@verity/shared";
 import { ah, parse } from "../utils/errors.js";
 import { tenantOf, userOf } from "../utils/request.js";
 
-const toDto = (p: Awaited<ReturnType<typeof prisma.candidateProfile.findUnique>>): ProfileDto | null =>
+const toDto = (p: Awaited<ReturnType<typeof prisma.candidate.findUnique>>): ProfileDto | null =>
   p
     ? { firstName: p.firstName, lastName: p.lastName, phone: p.phone, city: p.city, experience: p.experience, noticePeriod: p.noticePeriod }
     : null;
@@ -12,7 +12,7 @@ export const getProfile = ah(async (req, res) => {
   const user = userOf(req);
   const tenant = tenantOf(req);
   const [profile, latestAppWithResume] = await Promise.all([
-    prisma.candidateProfile.findUnique({
+    prisma.candidate.findUnique({
       where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
     }),
     prisma.application.findFirst({
@@ -45,15 +45,27 @@ export const saveProfile = ah(async (req, res) => {
   const input = parse(profileSchema, req.body);
   const user = userOf(req);
   const tenant = tenantOf(req);
-  const profile = await prisma.candidateProfile.upsert({
-    where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
-    create: { userId: user.id, tenantId: tenant.id, ...input },
-    update: input,
-  });
   const fullName = `${input.firstName} ${input.lastName}`.trim();
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { displayName: fullName },
-  });
+  const [profile] = await prisma.$transaction([
+    prisma.candidate.upsert({
+      where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
+      create: {
+        userId: user.id,
+        tenantId: tenant.id,
+        email: user.email,
+        displayName: fullName,
+        ...input,
+      },
+      update: {
+        email: user.email,
+        displayName: fullName,
+        ...input,
+      },
+    }),
+    prisma.user.update({
+      where: { id: user.id },
+      data: { displayName: fullName },
+    }),
+  ]);
   res.json({ profile: toDto(profile), email: user.email, displayName: fullName });
 });

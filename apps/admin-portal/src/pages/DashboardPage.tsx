@@ -4,7 +4,7 @@ import { useAdminApplications, useAdminInterviews, useAdminJobs } from "@/api/ad
 import { useTenant } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { Card, Fact, Pill, SectionTitle } from "@/components/ui/Card";
-import { PageLoader } from "@/components/ui/feedback";
+import { ErrorState, PageLoader } from "@/components/ui/feedback";
 import {
   Alert,
   Arrow,
@@ -24,15 +24,27 @@ import { formatDate, formatRelative } from "@/lib/format";
 
 export function DashboardPage() {
   const { tenant } = useTenant();
-  const { data: jobsData, isLoading: jobsLoading } = useAdminJobs(tenant.slug);
-  const { data: appsData, isLoading: appsLoading } = useAdminApplications(tenant.slug);
-  const { data: interviewsData } = useAdminInterviews(tenant.slug);
+  const { data: jobsData, isLoading: jobsLoading, isError: jobsError, error: jobsFailure, refetch: refetchJobs } = useAdminJobs(tenant.slug);
+  const { data: appsData, isLoading: appsLoading, isError: appsError, error: appsFailure, refetch: refetchApps } = useAdminApplications(tenant.slug);
+  const { data: interviewsData, isLoading: interviewsLoading, isError: interviewsError, error: interviewsFailure, refetch: refetchInterviews } = useAdminInterviews(tenant.slug);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStage, setFilterStage] = useState<string>("ALL");
 
-  if (jobsLoading || appsLoading) {
+  if (jobsLoading || appsLoading || interviewsLoading) {
     return <PageLoader text="Loading your recruitment dashboard..." />;
+  }
+  if (jobsError || appsError || interviewsError) {
+    return (
+      <ErrorState
+        error={jobsFailure || appsFailure || interviewsFailure}
+        onRetry={() => {
+          void refetchJobs();
+          void refetchApps();
+          void refetchInterviews();
+        }}
+      />
+    );
   }
 
   const jobs = jobsData?.items || [];

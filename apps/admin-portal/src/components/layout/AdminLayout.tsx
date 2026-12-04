@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { SessionUser } from "@verity/shared";
 import { clsx } from "clsx";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet } from "react-router-dom";
 import { Avatar } from "@/components/ui/misc";
 import {
   Bell,
@@ -13,28 +14,47 @@ import {
   Shield,
   Users,
 } from "@/components/ui/icons";
-import { Button } from "@/components/ui/Button";
 import { initials } from "@/lib/format";
+import { api } from "@/lib/api";
+import { ErrorState, PageLoader } from "@/components/ui/feedback";
 import { useTenant } from "./TenantContext";
 import { AdminLoginPage } from "@/pages/AdminLoginPage";
 
 export function AdminLayout() {
   const { tenant } = useTenant();
-  const location = useLocation();
   const base = `/${tenant.slug}`;
-
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return sessionStorage.getItem("admin_authenticated") === "true";
+  const queryClient = useQueryClient();
+  const me = useQuery({
+    queryKey: ["me"],
+    queryFn: () => api<{ user: SessionUser | null }>("/auth/me").then((response) => response.user),
   });
+  const logout = useMutation({
+    mutationFn: () => api<void>("/auth/logout", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.clear();
+      window.location.assign(`/${tenant.slug}/signin?returnTo=${encodeURIComponent(`/${tenant.slug}/admin`)}`);
+    },
+  });
+  const membership = me.data?.staffOf.find((staff) => staff.tenantSlug === tenant.slug);
+  const handleSignOut = () => logout.mutate();
 
-  const handleSignOut = () => {
-    sessionStorage.removeItem("admin_authenticated");
-    sessionStorage.removeItem("admin_email");
-    setIsAuthenticated(false);
-  };
-
-  if (!isAuthenticated) {
-    return <AdminLoginPage onLoginSuccess={() => setIsAuthenticated(true)} />;
+  if (me.isPending) return <PageLoader text="Checking your organization access..." />;
+  if (me.isError) return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
+  if (!me.data) return <AdminLoginPage />;
+  if (!membership) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-canvas px-4">
+        <section className="max-w-md space-y-4 rounded-2xl border border-line bg-white p-8 text-center shadow-sm" role="alert">
+          <h1 className="text-xl font-bold text-ink">Admin access required</h1>
+          <p className="text-sm leading-relaxed text-ink-muted">
+            {me.data.email} is not a member of {tenant.name}'s hiring team. Ask a tenant administrator to invite this account.
+          </p>
+          <button type="button" onClick={handleSignOut} disabled={logout.isPending} className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-brand-fg disabled:opacity-60">
+            {logout.isPending ? "Signing out..." : "Sign out"}
+          </button>
+        </section>
+      </main>
+    );
   }
 
   const navItems = [
@@ -98,11 +118,11 @@ export function AdminLayout() {
         {/* Sidebar Footer */}
         <div className="space-y-3 border-t border-line pt-4">
           <a
-            href={`http://localhost:5173/${tenant.slug}/apply`}
+            href={`/${tenant.slug}/`}
             target="_blank"
             rel="noreferrer"
             className="flex items-center justify-between rounded-xl border border-line-2 bg-canvas px-3 py-2 text-xs font-semibold text-ink-2 no-underline hover:border-brand hover:text-brand transition-all"
-            title="Open public careers / candidate view on port 5173"
+            title="Open the candidate portal"
           >
             <span className="flex items-center gap-2">
               <ExternalLink size={14} />
@@ -112,15 +132,16 @@ export function AdminLayout() {
 
           <div className="flex items-center justify-between px-2 py-1">
             <div className="flex items-center gap-2.5 min-w-0">
-              <Avatar name="Tanuja HR" size={34} />
+              <Avatar name={me.data.displayName || me.data.email} size={34} />
               <div className="flex flex-col text-left leading-tight min-w-0">
-                <span className="text-xs font-bold text-ink truncate">Tanuja HR</span>
-                <span className="text-[10px] text-ink-muted">Administrator</span>
+                <span className="text-xs font-bold text-ink truncate">{me.data.displayName || me.data.email}</span>
+                <span className="text-[10px] text-ink-muted">{membership.role}</span>
               </div>
             </div>
             <button
               type="button"
               onClick={handleSignOut}
+              disabled={logout.isPending}
               title="Sign out of Admin"
               className="p-1.5 text-ink-muted hover:text-rose-600 rounded-lg hover:bg-canvas transition-colors"
             >

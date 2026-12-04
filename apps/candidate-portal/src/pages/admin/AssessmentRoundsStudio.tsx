@@ -1707,13 +1707,20 @@ SESSION DETAILS:
               <div className="flex h-10 w-28 items-center rounded-xl border border-[#DDE7E2] bg-white px-2.5">
                 <input
                   id={`round-duration-${currentRound.id}`}
-                  type="number"
-                  min={10}
-                  max={240}
-                  value={currentRound.durationMinutes}
-                  onChange={(event) => handleUpdateRound(currentRound.id, {
-                    durationMinutes: Math.max(10, Math.min(240, Number(event.target.value) || 45)),
-                  })}
+                  type="text"
+                  inputMode="numeric"
+                  value={currentRound.durationMinutes === 0 ? "" : String(currentRound.durationMinutes)}
+                  onChange={(event) => {
+                    const digits = event.target.value.replace(/\D/g, "");
+                    handleUpdateRound(currentRound.id, {
+                      durationMinutes: digits === "" ? 0 : Math.min(240, Number(digits)),
+                    });
+                  }}
+                  onBlur={() => {
+                    if (currentRound.durationMinutes < 10) {
+                      handleUpdateRound(currentRound.id, { durationMinutes: Math.max(10, currentRound.durationMinutes || 45) });
+                    }
+                  }}
                   className="w-full border-0 bg-transparent text-center text-sm font-semibold text-ink focus:outline-none"
                 />
                 <span className="text-xs text-ink-muted">min</span>
@@ -1741,36 +1748,25 @@ SESSION DETAILS:
                 </div>
                 <div className="mt-5 flex items-center justify-between gap-3">
                   <label htmlFor={`round-question-count-${currentRound.id}`} className="text-sm font-medium text-ink-2">Questions</label>
-                  <div className="flex h-10 items-center gap-3 rounded-xl border border-[#DDE7E2] bg-white px-3">
-                    <button
-                      type="button"
-                      aria-label="Decrease question count"
-                      disabled={questionCount <= 5}
-                      onClick={() => handleUpdateRound(currentRound.id, { mcqQuestionCount: Math.max(5, questionCount - 1) })}
-                      className="text-sm font-bold text-ink-muted disabled:opacity-40"
-                    >
-                      -
-                    </button>
+                  <div className="flex h-10 w-24 items-center rounded-xl border border-[#DDE7E2] bg-white px-2.5">
                     <input
                       id={`round-question-count-${currentRound.id}`}
-                      type="number"
-                      min={5}
-                      max={50}
-                      value={questionCount}
-                      onChange={(event) => handleUpdateRound(currentRound.id, {
-                        mcqQuestionCount: Math.max(5, Math.min(50, Number(event.target.value) || 20)),
-                      })}
-                      className="w-8 border-0 bg-transparent text-center text-sm font-semibold text-ink focus:outline-none"
+                      type="text"
+                      inputMode="numeric"
+                      value={questionCount === 0 ? "" : String(questionCount)}
+                      onChange={(event) => {
+                        const digits = event.target.value.replace(/\D/g, "");
+                        handleUpdateRound(currentRound.id, {
+                          mcqQuestionCount: digits === "" ? 0 : Math.min(50, Number(digits)),
+                        });
+                      }}
+                      onBlur={() => {
+                        if (questionCount < 5) {
+                          handleUpdateRound(currentRound.id, { mcqQuestionCount: Math.max(5, questionCount || 20) });
+                        }
+                      }}
+                      className="w-full border-0 bg-transparent text-center text-sm font-semibold text-ink focus:outline-none"
                     />
-                    <button
-                      type="button"
-                      aria-label="Increase question count"
-                      disabled={questionCount >= 50}
-                      onClick={() => handleUpdateRound(currentRound.id, { mcqQuestionCount: Math.min(50, questionCount + 1) })}
-                      className="text-sm font-bold text-ink-muted disabled:opacity-40"
-                    >
-                      +
-                    </button>
                   </div>
                 </div>
                 <div className="assessment-divider mt-4 border-t border-line pt-4">
@@ -1873,7 +1869,7 @@ SESSION DETAILS:
             )}
           </div>
 
-          <footer className="flex justify-end px-6 py-4">
+          <footer className="flex flex-wrap items-center justify-end gap-4 border-t border-line px-6 py-4">
             {rounds.length > 1 && (
               <button
                 type="button"
@@ -1885,6 +1881,14 @@ SESSION DETAILS:
                 Remove round
               </button>
             )}
+            <Button
+              type="button"
+              variant="primary"
+              onClick={handleSaveAllRounds}
+              className="text-xs font-bold"
+            >
+              Save round
+            </Button>
           </footer>
         </section>
       </div>

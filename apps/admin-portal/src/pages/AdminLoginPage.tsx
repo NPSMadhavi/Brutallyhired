@@ -1,185 +1,32 @@
-import { useState } from "react";
 import { initials } from "@/lib/format";
 import { useTenant } from "@/components/layout/TenantContext";
-import { Lock, Mail, Shield, Alert, ExternalLink } from "@/components/ui/icons";
 
-interface AdminLoginPageProps {
-  onLoginSuccess?: () => void;
-}
-
-export function AdminLoginPage({ onLoginSuccess }: AdminLoginPageProps) {
+export function AdminLoginPage() {
   const { tenant } = useTenant();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-
-  // Expected credentials are read strictly from environment (.env) with default fallback
-  const expectedEmail = (
-    import.meta.env.ADMIN_EMAIL ||
-    "admin@brutallyhired.com"
-  ).trim();
-
-  const expectedPassword = (
-    import.meta.env.ADMIN_PASSWORD ||
-    "Admin@123456"
-  ).trim();
-
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-
-    if (!email.trim() || !password) {
-      setError("Please enter both email and password.");
-      return;
-    }
-
-    setIsLoading(true);
-
-    setTimeout(() => {
-      const enteredEmail = email.trim().toLowerCase();
-      const validEmail = expectedEmail.toLowerCase();
-
-      if (enteredEmail === validEmail && password === expectedPassword) {
-        sessionStorage.setItem("admin_authenticated", "true");
-        sessionStorage.setItem("admin_email", email.trim());
-        setIsLoading(false);
-        if (onLoginSuccess) {
-          onLoginSuccess();
-        }
-      } else {
-        setIsLoading(false);
-        setError("Invalid email or password. Please check your admin credentials.");
-      }
-    }, 250);
-  };
+  const returnTo = `/${tenant.slug}/admin`;
+  const signInUrl = `/${tenant.slug}/signin?${new URLSearchParams({ returnTo })}`;
 
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-canvas text-ink">
-      {/* Top Header */}
-      <header className="border-b border-line bg-white/90 backdrop-blur px-6 py-4">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand font-display text-sm font-bold text-brand-fg shadow-sm"
-              aria-hidden
-            >
-              {initials(tenant.name)}
-            </span>
-            <div className="flex flex-col leading-tight">
-              <span className="font-display text-base font-bold tracking-tight text-ink">
-                {tenant.name}
-              </span>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                Admin Command Center
-              </span>
-            </div>
-          </div>
-
+    <div className="relative isolate flex min-h-screen flex-col overflow-hidden bg-white text-ink">
+      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[560px] w-[min(700px,100vw)] -translate-x-1/2 -translate-y-1/2 bg-[radial-gradient(ellipse_at_center,rgba(188,235,220,0.72)_0%,rgba(188,235,220,0.32)_50%,transparent_72%)]" aria-hidden="true" />
+      <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-10 sm:px-6">
+        <section className="w-full max-w-[450px] rounded-[22px] border border-white/80 bg-white/85 px-6 py-8 text-center shadow-[0_24px_70px_rgba(16,87,68,0.12)] backdrop-blur-xl sm:px-9 sm:py-10">
+          <span className="mx-auto flex h-[50px] w-[50px] items-center justify-center rounded-[14px] bg-[#0b624d] font-display text-sm font-bold text-white shadow-[0_8px_16px_rgba(11,98,77,0.28)]" aria-hidden="true">
+            {initials(tenant.name)}
+          </span>
+          <h1 className="mt-5 font-display text-[25px] font-bold tracking-tight text-[#172a25]">Admin Sign In</h1>
+          <p className="mx-auto mt-2 max-w-[340px] text-sm leading-relaxed text-[#697b75]">
+            Sign in with your organization account. Admin access is granted only to authorized team members.
+          </p>
           <a
-            href="http://localhost:5173"
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1.5 text-xs font-semibold text-ink-2 no-underline hover:text-brand transition-colors"
+            href={signInUrl}
+            className="mt-7 flex min-h-[50px] w-full items-center justify-center rounded-[11px] bg-[#0b624d] px-4 py-3 font-display text-sm font-bold text-white shadow-[0_8px_16px_rgba(11,98,77,0.22)] transition hover:bg-[#09553f]"
           >
-            <span>Candidate Portal</span>
-            <ExternalLink size={14} />
+            Continue to secure sign in
           </a>
-        </div>
-      </header>
-
-      {/* Login Card */}
-      <main className="flex flex-1 items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md rounded-2xl border border-line bg-white p-8 shadow-sm space-y-6">
-          <div className="flex flex-col items-center text-center space-y-2">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand/10 text-brand">
-              <Shield size={24} />
-            </div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
-              Admin Sign In
-            </h1>
-            <p className="text-xs text-ink-muted max-w-xs">
-              Enter your administrator credentials to access the recruitment & management dashboard.
-            </p>
-          </div>
-
-          {error && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-              <Alert size={16} className="shrink-0 text-rose-600 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="admin-email"
-                className="block text-xs font-semibold uppercase tracking-wider text-ink-muted"
-              >
-                Admin Email
-              </label>
-              <div className="relative">
-                <input
-                  id="admin-email"
-                  type="email"
-                  required
-                  autoFocus
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Enter admin email"
-                  className="w-full rounded-xl border border-line bg-canvas px-3.5 py-2.5 pl-10 text-sm text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand transition-all"
-                />
-                <span className="absolute left-3 top-3 text-ink-muted">
-                  <Mail size={16} />
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="admin-password"
-                className="block text-xs font-semibold uppercase tracking-wider text-ink-muted"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="admin-password"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password"
-                  className="w-full rounded-xl border border-line bg-canvas px-3.5 py-2.5 pl-10 text-sm text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand transition-all"
-                />
-                <span className="absolute left-3 top-3 text-ink-muted">
-                  <Lock size={16} />
-                </span>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-brand py-2.5 px-4 font-display text-sm font-bold text-brand-fg shadow-sm hover:opacity-90 active:scale-[0.99] transition-all disabled:opacity-50"
-            >
-              {isLoading ? (
-                <span>Signing in...</span>
-              ) : (
-                <>
-                  <Lock size={16} />
-                  <span>Sign In as Admin</span>
-                </>
-              )}
-            </button>
-          </form>
-
-          
-        </div>
+        </section>
       </main>
-
-      {/* Footer */}
-      <footer className="border-t border-line py-4 px-6 text-center text-xs text-ink-muted">
+      <footer className="relative z-10 px-4 pb-7 text-center text-xs text-[#71817b]">
         © {new Date().getFullYear()} {tenant.name} · Admin Control Center
       </footer>
     </div>

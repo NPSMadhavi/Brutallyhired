@@ -24,6 +24,7 @@ import { sendTemplate } from "../services/email.service.js";
 import { storeUpload } from "../services/file.service.js";
 import { interviewToken } from "../services/livekit.service.js";
 import { internalEvent, publishMilestone } from "../services/notification.service.js";
+import { hashPassword } from "../services/password.service.js";
 import { scoreApplication } from "../services/scoring.service.js";
 import { advanceTo, changeStage } from "../services/stage.service.js";
 import { invalidateTenant } from "../services/tenant.service.js";
@@ -73,7 +74,14 @@ async function writeJob(tenantId: string, input: z.output<typeof jobUpsertSchema
       await tx.jobQuestion.createMany({ data: questions.map((q, i) => ({ ...q, jobId: job!.id, order: i })) });
     }
     await tx.jobRequirement.createMany({ data: requirements.map((r, i) => ({ ...r, jobId: job.id, order: i })) });
-    return job;
+    return tx.job.findUniqueOrThrow({
+      where: { id: job.id },
+      include: {
+        _count: { select: { applications: true } },
+        requirements: { orderBy: { order: "asc" } },
+        questions: { orderBy: { order: "asc" } },
+      },
+    });
   });
 }
 
@@ -107,32 +115,167 @@ export const updateSettings = ah(async (req, res) => {
 });
 
 export const listStaff = ah(async (req, res) => {
+  const admins = await prisma.admin.findMany({
+    where: { tenantId: tenantOf(req).id, isActive: true },
+    include: { user: { select: { email: true, displayName: true } } },
+    orderBy: { createdAt: "asc" },
+  });
   res.json({
-    items: await prisma.staffMembership.findMany({
-      where: { tenantId: tenantOf(req).id },
-      include: { user: { select: { email: true, displayName: true } } },
-    }),
+    items: admins.map((a) => ({
+      ...a,
+      user: {
+        email: a.email || a.user.email,
+        displayName: a.displayName ?? a.user.displayName,
+      },
+    })),
   });
 });
 
 export const inviteStaff = ah(async (req, res) => {
-  const { email, role, title } = parse(staffInviteSchema, req.body);
+  const { email, role, title, displayName, password } = parse(staffInviteSchema, req.body);
   const tenant = tenantOf(req);
-  const user = await prisma.user.upsert({ where: { email }, create: { email }, update: {} });
-  const membership = await prisma.staffMembership.upsert({
-    where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
-    create: { userId: user.id, tenantId: tenant.id, role, title },
-    update: { role, title },
+  const user = await prisma.user.upsert({
+    where: { email },
+    create: { email, displayName: displayName || null },
+    update: displayName ? { displayName } : {},
   });
-  await sendTemplate({ to: email, template: "staff_invited", tenant, vars: {}, path: `/${tenant.slug}/signin` });
-  res.status(201).json(membership);
+  const admin = await prisma.admin.upsert({
+    where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
+    create: {
+      userId: user.id,
+      tenantId: tenant.id,
+      email: user.email,
+      displayName: user.displayName,
+      role,
+      title,
+      isActive: true,
+    },
+    update: {
+      email: user.email,
+      displayName: user.displayName,
+      role,
+      title,
+      isActive: true,
+    },
+  });
+  if (password) {
+    const passwordHash = await hashPassword(password);
+    await prisma.passwordCredential.upsert({
+      where: { userId: user.id },
+      create: { userId: user.id, passwordHash },
+      update: { passwordHash },
+    });
+  }
+  await sendTemplate({ to: email, template: "staff_invited", tenant, vars: {}, path: `/${tenant.slug}/admin` });
+  res.status(201).json(admin);
+});
+
+export const updateStaff = ah(async (req, res) => {
+  const { role, title, displayName, password } = parse(
+    staffInviteSchema.pick({ role: true, title: true, displayName: true, password: true }),
+    req.body,
+  );
+  const tenantId = tenantOf(req).id;
+  const admin = await prisma.admin.findFirst({
+    where: { id: req.params.id, tenantId },
+    include: { user: { select: { email: true, displayName: true } } },
+  });
+  if (!admin) throw notFound("staff");
+  const nextName = displayName !== undefined ? displayName || null : admin.user.displayName;
+  const passwordHash = password ? await hashPassword(password) : null;
+  const [updated] = await prisma.$transaction([
+    prisma.admin.update({
+      where: { id: admin.id },
+      data: { displayName: nextName, role, title },
+    }),
+    ...(displayName !== undefined
+      ? [prisma.user.update({ where: { id: admin.userId }, data: { displayName: nextName } })]
+      : []),
+    ...(passwordHash
+      ? [
+          prisma.passwordCredential.upsert({
+            where: { userId: admin.userId },
+            create: { userId: admin.userId, passwordHash },
+            update: { passwordHash },
+          }),
+        ]
+      : []),
+  ]);
+  res.json(updated);
+});
+
+export const updateMyProfile = ah(async (req, res) => {
+  const tenantId = tenantOf(req).id;
+  const user = userOf(req);
+  const input = parse(
+    z.object({
+      displayName: z.string().trim().max(120).optional(),
+      title: z.string().trim().max(120).optional(),
+      password: z.string().min(1).max(128).optional(),
+    }),
+    req.body,
+  );
+
+  const admin = await prisma.admin.findUnique({
+    where: { userId_tenantId: { userId: user.id, tenantId } },
+  });
+  if (!admin) throw notFound("staff");
+
+  const nextName = input.displayName !== undefined ? input.displayName || null : user.displayName;
+  const nextTitle = input.title !== undefined ? input.title || null : admin.title;
+  const passwordHash = input.password ? await hashPassword(input.password) : null;
+
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: user.id }, data: { displayName: nextName } }),
+    prisma.admin.update({
+      where: { id: admin.id },
+      data: { displayName: nextName, title: nextTitle },
+    }),
+    ...(passwordHash
+      ? [
+          prisma.passwordCredential.upsert({
+            where: { userId: user.id },
+            create: { userId: user.id, passwordHash },
+            update: { passwordHash },
+          }),
+        ]
+      : []),
+  ]);
+
+  res.json({ ok: true, displayName: nextName, title: nextTitle });
+});
+
+export const removeStaff = ah(async (req, res) => {
+  const tenantId = tenantOf(req).id;
+  const admin = await prisma.admin.findFirst({
+    where: { id: req.params.id, tenantId },
+    select: { id: true, userId: true },
+  });
+  if (!admin) throw notFound("staff");
+  if (admin.userId === userOf(req).id) throw conflict("cannot_remove_self");
+  await prisma.$transaction(async (tx) => {
+    await tx.admin.delete({ where: { id: admin.id } });
+    const [otherAdmins, appCount, candCount] = await Promise.all([
+      tx.admin.count({ where: { userId: admin.userId } }),
+      tx.application.count({ where: { userId: admin.userId } }),
+      tx.candidate.count({ where: { userId: admin.userId } }),
+    ]);
+    if (otherAdmins === 0 && appCount === 0 && candCount === 0) {
+      await tx.user.delete({ where: { id: admin.userId } });
+    }
+  });
+  res.status(204).end();
 });
 
 export const listJobs = ah(async (req, res) => {
   res.json({
     items: await prisma.job.findMany({
       where: { tenantId: tenantOf(req).id },
-      include: { _count: { select: { applications: true } } },
+      include: {
+        _count: { select: { applications: true } },
+        requirements: { orderBy: { order: "asc" } },
+        questions: { orderBy: { order: "asc" } },
+      },
       orderBy: { updatedAt: "desc" },
     }),
   });
@@ -155,20 +298,272 @@ export const updateJob = ah(async (req, res) => {
   res.json(await writeJob(tenantOf(req).id, parse(jobUpsertSchema, req.body), req.params.id));
 });
 
+export const deleteJob = ah(async (req, res) => {
+  const tenantId = tenantOf(req).id;
+  const job = await prisma.job.findFirst({ where: { id: req.params.id, tenantId }, select: { id: true } });
+  if (!job) throw notFound("job");
+
+  await prisma.$transaction(async (tx) => {
+    const apps = await tx.application.findMany({
+      where: { jobId: job.id },
+      select: { id: true, userId: true },
+    });
+    if (apps.length > 0) {
+      await tx.application.deleteMany({ where: { jobId: job.id } });
+    }
+    await tx.job.delete({ where: { id: job.id } });
+    for (const app of apps) {
+      const remainingTenantApps = await tx.application.count({ where: { userId: app.userId, tenantId } });
+      if (remainingTenantApps === 0) {
+        await tx.candidate.deleteMany({ where: { userId: app.userId, tenantId } });
+      }
+      const [otherApps, adminCount] = await Promise.all([
+        tx.application.count({ where: { userId: app.userId } }),
+        tx.admin.count({ where: { userId: app.userId } }),
+      ]);
+      if (otherApps === 0 && adminCount === 0) {
+        await tx.user.deleteMany({ where: { id: app.userId } });
+      }
+    }
+  });
+  res.status(204).end();
+});
+
 export const listApplications = ah(async (req, res) => {
   const stage = parse(z.enum(APPLICATION_STAGES).optional(), req.query.stage);
   const jobId = parse(z.string().optional(), req.query.jobId);
   const items = await prisma.application.findMany({
-    where: { tenantId: tenantOf(req).id, stage: stage ?? { not: "DRAFT" }, jobId },
+    where: { tenantId: tenantOf(req).id, ...(stage ? { stage } : {}), jobId },
     include: {
-      job: { select: { title: true } },
-      user: { select: { email: true } },
+      job: { select: { title: true, department: true } },
+      user: {
+        select: {
+          email: true,
+          displayName: true,
+          candidates: {
+            where: { tenantId: tenantOf(req).id },
+            select: { firstName: true, lastName: true, phone: true, city: true, experience: true },
+            take: 1,
+          },
+        },
+      },
       scores: { orderBy: { createdAt: "desc" }, take: 1 },
     },
     orderBy: { submittedAt: "desc" },
-    take: 200,
   });
   res.json({ items });
+});
+
+export const createApplication = ah(async (req, res) => {
+  const tenantId = tenantOf(req).id;
+  const input = parse(z.object({
+    name: z.string().trim().min(1).max(160),
+    email: z.string().trim().email().transform((s) => s.toLowerCase()),
+    phone: z.string().trim().max(40).optional(),
+    city: z.string().trim().max(120).optional(),
+    jobId: z.string().min(1),
+    stage: z.enum(APPLICATION_STAGES).default("SUBMITTED"),
+    experience: z.string().trim().max(80).optional(),
+    matchScore: z.number().int().min(0).max(100).optional(),
+  }), req.body);
+
+  const job = await prisma.job.findFirst({ where: { id: input.jobId, tenantId } });
+  if (!job) throw notFound("job");
+
+  const [firstNamePart, ...lastParts] = input.name.split(/\s+/);
+  const firstName = firstNamePart || input.name;
+  const lastName = lastParts.join(" ") || firstName;
+
+  const created = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.upsert({
+      where: { email: input.email },
+      create: { email: input.email, displayName: input.name, emailVerifiedAt: new Date() },
+      update: { displayName: input.name },
+    });
+    const candidate = await tx.candidate.upsert({
+      where: { userId_tenantId: { userId: user.id, tenantId } },
+      create: {
+        userId: user.id,
+        tenantId,
+        email: user.email,
+        firstName,
+        lastName,
+        displayName: input.name,
+        phone: input.phone || null,
+        city: input.city || null,
+      },
+      update: {
+        firstName,
+        lastName,
+        displayName: input.name,
+        phone: input.phone || null,
+        city: input.city || null,
+      },
+    });
+    const app = await tx.application.upsert({
+      where: { jobId_userId: { jobId: job.id, userId: user.id } },
+      create: {
+        tenantId,
+        jobId: job.id,
+        userId: user.id,
+        candidateId: candidate.id,
+        reference: `BH-${randomToken(4).toUpperCase()}`,
+        jobVersion: job.version,
+        stage: input.stage,
+        submittedAt: input.stage === "DRAFT" ? null : new Date(),
+      },
+      update: {
+        candidateId: candidate.id,
+        stage: input.stage,
+        submittedAt: input.stage === "DRAFT" ? null : new Date(),
+      },
+    });
+    if (typeof input.matchScore === "number") {
+      await tx.applicationScore.create({
+        data: {
+          applicationId: app.id,
+          total: input.matchScore,
+          breakdown: {},
+          confidence: 1,
+          missingInformation: [],
+          jobVersion: job.version,
+          rubricVersion: "admin-manual",
+          belowThreshold: input.matchScore < 60,
+        },
+      });
+    }
+    return app;
+  });
+
+  res.status(201).json(created);
+});
+
+export const listCandidates = ah(async (req, res) => {
+  const tenantId = tenantOf(req).id;
+  const items = await prisma.candidate.findMany({
+    where: { tenantId },
+    orderBy: { createdAt: "desc" },
+  });
+  res.json({ items });
+});
+
+export const deleteCandidate = ah(async (req, res) => {
+  const tenantId = tenantOf(req).id;
+  const candidate = await prisma.candidate.findFirst({
+    where: { id: req.params.id, tenantId },
+    select: { id: true, userId: true },
+  });
+  if (!candidate) throw notFound("candidate");
+
+  await prisma.$transaction(async (tx) => {
+    await tx.application.deleteMany({ where: { userId: candidate.userId, tenantId } });
+    await tx.candidate.delete({ where: { id: candidate.id } });
+    const [otherApps, adminCount] = await Promise.all([
+      tx.application.count({ where: { userId: candidate.userId } }),
+      tx.admin.count({ where: { userId: candidate.userId } }),
+    ]);
+    if (otherApps === 0 && adminCount === 0) {
+      await tx.user.deleteMany({ where: { id: candidate.userId } });
+    }
+  });
+  res.status(204).end();
+});
+
+export const listInterviews = ah(async (req, res) => {
+  const rounds = await prisma.interviewRound.findMany({
+    where: { application: { tenantId: tenantOf(req).id } },
+    include: {
+      application: {
+        select: {
+          job: { select: { title: true } },
+          user: { select: { email: true, displayName: true } },
+        },
+      },
+      panelists: { select: { name: true } },
+    },
+    orderBy: [{ scheduledStart: "asc" }, { createdAt: "desc" }],
+  });
+  res.json({
+    items: rounds.map((round) => ({
+      id: round.id,
+      roundName: round.title,
+      candidateName: round.application.user.displayName || round.application.user.email,
+      candidateEmail: round.application.user.email,
+      jobTitle: round.application.job.title,
+      scheduledAt: round.scheduledStart?.toISOString() || "",
+      durationMinutes: round.durationMinutes,
+      interviewerName: round.panelists.map((panelist) => panelist.name).join(", ") || "Unassigned",
+      status: round.status,
+    })),
+  });
+});
+
+export const deleteApplication = ah(async (req, res) => {
+  const application = await tenantApp(req, req.params.id!);
+  await prisma.$transaction(async (tx) => {
+    await tx.application.delete({ where: { id: application.id } });
+    const remainingTenantApps = await tx.application.count({
+      where: { userId: application.userId, tenantId: application.tenantId },
+    });
+    if (remainingTenantApps === 0) {
+      await tx.candidate.deleteMany({
+        where: { userId: application.userId, tenantId: application.tenantId },
+      });
+    }
+    const [otherApps, adminCount] = await Promise.all([
+      tx.application.count({ where: { userId: application.userId } }),
+      tx.admin.count({ where: { userId: application.userId } }),
+    ]);
+    if (otherApps === 0 && adminCount === 0) {
+      await tx.user.deleteMany({ where: { id: application.userId } });
+    }
+  });
+  res.status(204).end();
+});
+
+export const updateApplicationCandidate = ah(async (req, res) => {
+  const application = await tenantApp(req, req.params.id!);
+  const input = parse(z.object({
+    name: z.string().trim().min(1).max(160),
+    phone: z.string().trim().max(40).optional(),
+    city: z.string().trim().max(120).optional(),
+  }), req.body);
+  const [profile, user] = await Promise.all([
+    prisma.candidate.findUnique({
+      where: { userId_tenantId: { userId: application.userId, tenantId: application.tenantId } },
+    }),
+    prisma.user.findUniqueOrThrow({
+      where: { id: application.userId },
+      select: { email: true },
+    }),
+  ]);
+  const [firstNamePart, ...lastParts] = input.name.split(/\s+/);
+  const firstName = firstNamePart || input.name;
+  const lastName = lastParts.join(" ") || profile?.lastName || firstName;
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: application.userId }, data: { displayName: input.name } }),
+    prisma.candidate.upsert({
+      where: { userId_tenantId: { userId: application.userId, tenantId: application.tenantId } },
+      create: {
+        userId: application.userId,
+        tenantId: application.tenantId,
+        email: user.email,
+        firstName,
+        lastName,
+        displayName: input.name,
+        phone: input.phone || null,
+        city: input.city || null,
+      },
+      update: {
+        firstName,
+        lastName,
+        displayName: input.name,
+        phone: input.phone || null,
+        city: input.city || null,
+      },
+    }),
+  ]);
+  res.json({ ok: true });
 });
 
 export const getApplication = ah(async (req, res) => {
@@ -189,20 +584,28 @@ export const getApplication = ah(async (req, res) => {
       joiningDetails: true,
     },
   });
-  const profile = await prisma.candidateProfile.findUnique({ where: { userId_tenantId: { userId: app.userId, tenantId: app.tenantId } } });
+  const profile = await prisma.candidate.findUnique({ where: { userId_tenantId: { userId: app.userId, tenantId: app.tenantId } } });
   res.json({ ...full, profile });
 });
 
 export const changeApplicationStage = ah(async (req, res) => {
   const app = await tenantApp(req, req.params.id!);
   const { stage, note } = parse(stageChangeSchema, req.body);
-  res.json(await changeStage(app.id, stage, userOf(req).id, note));
+  const updated = await changeStage(app.id, stage, userOf(req).id, note);
+  if (stage === "ON_HOLD" || app.stage === "ON_HOLD") {
+    res.json(await prisma.application.update({
+      where: { id: app.id },
+      data: { holdReason: stage === "ON_HOLD" ? note ?? null : null },
+    }));
+    return;
+  }
+  res.json(updated);
 });
 
 export const assignRecruiter = ah(async (req, res) => {
   const app = await tenantApp(req, req.params.id!);
   const { userId } = parse(z.object({ userId: z.string().min(1) }), req.body);
-  const staff = await prisma.staffMembership.findFirst({ where: { userId, tenantId: app.tenantId } });
+  const staff = await prisma.admin.findFirst({ where: { userId, tenantId: app.tenantId, isActive: true } });
   if (!staff) throw notFound("staff");
   res.json(await prisma.application.update({ where: { id: app.id }, data: { recruiterUserId: userId } }));
 });
@@ -294,7 +697,7 @@ export const getCandidateAiAssessment = ah(async (req, res) => {
     });
   }
 
-  const profile = await prisma.candidateProfile.findUnique({
+  const profile = await prisma.candidate.findUnique({
     where: { userId_tenantId: { userId: fullApp.userId, tenantId: fullApp.tenantId } },
   });
   const summaryParsed = resumeSummarySchema.safeParse(fullApp.resumeSummary ?? {});
@@ -328,7 +731,7 @@ export const approveAndSendAssessment = ah(async (req, res) => {
     },
   });
 
-  const profile = await prisma.candidateProfile.findUnique({
+  const profile = await prisma.candidate.findUnique({
     where: { userId_tenantId: { userId: fullApp.userId, tenantId: fullApp.tenantId } },
   });
   const summaryParsed = resumeSummarySchema.safeParse(fullApp.resumeSummary ?? {});

@@ -99,7 +99,7 @@ export const requestReschedule = ah(async (req, res) => {
   if (round.status === "COMPLETED" || round.status === "CANCELLED") throw conflict("interview_closed");
   await prisma.rescheduleRequest.create({ data: { roundId: round.id, message } });
   await internalEvent(round.applicationId, "reschedule_requested", { roundId: round.id }, userOf(req).id);
-  const profile = await prisma.candidateProfile.findUnique({
+  const profile = await prisma.candidate.findUnique({
     where: { userId_tenantId: { userId: userOf(req).id, tenantId: tenantOf(req).id } },
   });
   await emailRecruiters(round.applicationId, "staff_reschedule_request", {
@@ -128,7 +128,7 @@ export const createJoinToken = ah(async (req, res) => {
   if (now < opens) throw new HttpError(425, "join_not_open_yet");
   if (now > closes) throw conflict("join_window_closed");
   const user = userOf(req);
-  const profile = await prisma.candidateProfile.findUnique({
+  const profile = await prisma.candidate.findUnique({
     where: { userId_tenantId: { userId: user.id, tenantId: tenantOf(req).id } },
   });
   const token: JoinTokenDto = await interviewToken({

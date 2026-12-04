@@ -71,8 +71,8 @@ export async function emailRecruiters(applicationId: string, template: TemplateK
   });
   let recipients = app.recruiter ? [app.recruiter.email] : [];
   if (recipients.length === 0) {
-    const staff = await prisma.staffMembership.findMany({
-      where: { tenantId: app.tenantId, role: { in: ["ADMIN", "RECRUITER"] } },
+    const staff = await prisma.admin.findMany({
+      where: { tenantId: app.tenantId, isActive: true },
       include: { user: true },
     });
     recipients = staff.map((s) => s.user.email);

@@ -30,7 +30,7 @@ async function draftDto(applicationId: string, userId: string, tenantId: string)
     include: { job: { include: { questions: true } }, answers: true },
   });
   const [profile, resume, coverFile] = await Promise.all([
-    prisma.candidateProfile.findUnique({ where: { userId_tenantId: { userId, tenantId } } }),
+    prisma.candidate.findUnique({ where: { userId_tenantId: { userId, tenantId } } }),
     app.resumeFileId ? prisma.fileObject.findUnique({ where: { id: app.resumeFileId } }) : null,
     app.coverLetterFileId ? prisma.fileObject.findUnique({ where: { id: app.coverLetterFileId } }) : null,
   ]);
@@ -72,28 +72,12 @@ async function ownedDraft(req: Parameters<typeof ownedApplication>[0], id: strin
 export const startApplication = ah(async (req, res) => {
   const user = userOf(req);
   const tenant = tenantOf(req);
-  const ref = req.params.ref || "software-developer";
-  let job = await prisma.job.findFirst({
-    where: { tenantId: tenant.id, OR: [{ externalRef: ref }, { id: ref }] },
+  const ref = req.params.ref;
+  if (!ref) throw notFound("job");
+  const job = await prisma.job.findFirst({
+    where: { tenantId: tenant.id, externalRef: ref },
   });
-  if (!job) {
-    const rawTitle = ref
-      .replace(/-/g, " ")
-      .replace(/\b\w/g, (l) => l.toUpperCase());
-    job = await prisma.job.create({
-      data: {
-        tenantId: tenant.id,
-        externalRef: ref,
-        title: rawTitle || "Software Developer",
-        department: "Engineering",
-        location: "Hybrid / Flexible",
-        employmentType: "Full-time",
-        workplaceType: "HYBRID",
-        summary: `We are seeking an experienced ${rawTitle || "Software Developer"} to join our Engineering team.`,
-        status: "OPEN",
-      },
-    });
-  }
+  if (!job) throw notFound("job");
   const existing = await prisma.application.findUnique({ where: { jobId_userId: { jobId: job.id, userId: user.id } } });
   if (existing) {
     if (existing.stage === "NOT_SELECTED" || existing.stage === "WITHDRAWN") {
@@ -104,12 +88,24 @@ export const startApplication = ah(async (req, res) => {
     }
   }
   if (job.status !== "OPEN") throw new HttpError(410, "job_closed");
+  const candidate = await prisma.candidate.upsert({
+    where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
+    create: {
+      userId: user.id,
+      tenantId: tenant.id,
+      email: user.email,
+      displayName: user.displayName,
+    },
+    update: {},
+    select: { id: true },
+  });
   const created = await prisma.application.create({
     data: {
       reference: await newApplicationReference(tenant.slug),
       tenantId: tenant.id,
       jobId: job.id,
       userId: user.id,
+      candidateId: candidate.id,
       jobVersion: job.version,
     },
   });
@@ -229,7 +225,7 @@ export const submitApplication = ah(async (req, res) => {
   const job = await prisma.job.findUniqueOrThrow({ where: { id: app.jobId }, include: { questions: true } });
   if (job.status !== "OPEN") throw new HttpError(410, "job_closed");
 
-  const profile = await prisma.candidateProfile.findUnique({
+  const profile = await prisma.candidate.findUnique({
     where: { userId_tenantId: { userId: app.userId, tenantId: app.tenantId } },
   });
   const problems: Record<string, string[]> = {};

@@ -1,4 +1,4 @@
-import type { StaffMembership, Tenant, User } from "@verity/db";
+import type { Admin, Tenant, User } from "@verity/db";
 
 declare global {
   namespace Express {
@@ -6,7 +6,7 @@ declare global {
       user?: User;
       sessionId?: string;
       tenant?: Tenant;
-      staff?: StaffMembership;
+      staff?: Admin;
     }
   }
 }

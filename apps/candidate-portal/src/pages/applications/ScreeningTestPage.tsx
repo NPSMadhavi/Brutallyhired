@@ -348,49 +348,53 @@ export function ScreeningTestPage() {
 
   if (matchedResumeApp && (matchedResumeApp.resumeAiSuitable === false || matchedResumeApp.stage === "ON_HOLD" || matchedResumeApp.stage === "REJECTED")) {
     return (
-      <section className="card mx-auto max-w-2xl flex flex-col items-center gap-4 p-8 text-center">
-        <h1 className="text-xl font-bold text-ink">Application Under Review</h1>
-        <p className="text-sm text-ink-muted max-w-md">
-          Thank you for applying. Our hiring team is reviewing your profile and will contact you.
-        </p>
-        <ButtonLink to={`/${tenant.slug}/applications/${appId}`} variant="primary">
-          Back to Application →
-        </ButtonLink>
-      </section>
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <section className="card mx-auto w-full max-w-2xl flex flex-col items-center gap-4 p-8 text-center">
+          <h1 className="text-xl font-bold text-ink">Application Under Review</h1>
+          <p className="text-sm text-ink-muted max-w-md">
+            Thank you for applying. Our hiring team is reviewing your profile and will contact you.
+          </p>
+          <ButtonLink to={`/applications/${appId}`} variant="primary">
+            Back to Application →
+          </ButtonLink>
+        </section>
+      </div>
     );
   }
 
   if (submitted) {
     const isHold = evalResult?.decision === "ON_HOLD" || evalResult?.decision === "REJECTED";
     return (
-      <section className="card mx-auto max-w-2xl flex flex-col items-center gap-4 p-8 text-center">
-        <span className={`flex h-12 w-12 items-center justify-center rounded-full ${isHold ? "bg-amber-100 text-amber-700" : "bg-teal-100 text-teal-700"}`}>
-          <Check size={24} />
-        </span>
-        <h1 className="text-2xl font-bold text-ink">
-          {isHold ? "Application Under Review" : "Screening Completed"}
-        </h1>
-        <p className="text-sm text-ink-muted max-w-md">
-          {isHold
-            ? "Thank you for submitting your responses. Our hiring team will review and contact you."
-            : "Thank you for completing the screening questions. You can now proceed to the assessment."}
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-          {!isHold && (
-            <ButtonLink to={`/${tenant.slug}/applications/${appId}/assessments/invite-${appId}`} variant="primary">
-              Start Round 1 Assessment →
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <section className="card mx-auto w-full max-w-2xl flex flex-col items-center gap-4 p-8 text-center">
+          <span className={`flex h-12 w-12 items-center justify-center rounded-full ${isHold ? "bg-amber-100 text-amber-700" : "bg-teal-100 text-teal-700"}`}>
+            <Check size={24} />
+          </span>
+          <h1 className="text-2xl font-bold text-ink">
+            {isHold ? "Application Under Review" : "Screening Completed"}
+          </h1>
+          <p className="text-sm text-ink-muted max-w-md">
+            {isHold
+              ? "Thank you for submitting your responses. Our hiring team will review and contact you."
+              : "Thank you for completing the screening questions. You can now proceed to the assessment."}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            {!isHold && (
+              <ButtonLink to={`/applications/${appId}/assessments/invite-${appId}`} variant="primary">
+                Start Round 1 Assessment →
+              </ButtonLink>
+            )}
+            <ButtonLink to={`/applications/${appId}`} variant={isHold ? "primary" : "ghost"}>
+              Back to Application →
             </ButtonLink>
-          )}
-          <ButtonLink to={`/${tenant.slug}/applications/${appId}`} variant={isHold ? "primary" : "ghost"}>
-            Back to Application Overview →
-          </ButtonLink>
-        </div>
-      </section>
+          </div>
+        </section>
+      </div>
     );
   }
 
   return (
-    <form onSubmit={handleSubmit} className="mx-auto max-w-3xl space-y-6">
+    <form onSubmit={handleSubmit} className="w-full max-w-none space-y-6">
       <div className="card flex flex-wrap items-center justify-between gap-4 p-6">
         <div className="flex items-center gap-3.5">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-teal-700 border border-teal-200">
@@ -422,12 +426,12 @@ export function ScreeningTestPage() {
 
           return (
             <div key={q.id || idx} className="card p-5 space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <label className="text-sm font-semibold text-ink">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <label className="min-w-0 flex-1 break-words text-sm font-semibold text-ink">
                   {idx + 1}. {q.prompt}
                   {q.required && <span className="text-rose-600 ml-1">*</span>}
                 </label>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   {q.category && (
                     <span className="rounded-md bg-canvas border border-line px-2 py-0.5 text-[11px] font-medium text-ink-muted">
                       {q.category}

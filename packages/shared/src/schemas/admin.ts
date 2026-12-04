@@ -21,6 +21,8 @@ export const staffInviteSchema = z.object({
   email: emailSchema,
   role: z.enum(STAFF_ROLES),
   title: optionalText(120),
+  displayName: optionalText(120),
+  password: z.string().min(1).max(128).optional(),
 });
 
 export const jobUpsertSchema = z.object({
@@ -31,7 +33,7 @@ export const jobUpsertSchema = z.object({
   employmentType: shortText(80),
   workplaceType: optionalText(80),
   experienceText: optionalText(80),
-  summary: shortText(8000),
+  summary: shortText(50000),
   status: z.enum(["DRAFT", "OPEN", "CLOSED"]),
   assessmentTemplateId: z.string().nullable().optional(),
   requirements: z

@@ -81,7 +81,8 @@ https://<portal-host>/<tenant-slug>/apply/<job externalRef>
 | Method | How |
 | --- | --- |
 | Google / Microsoft / LinkedIn | OpenID Connect authorization-code flow, PKCE where supported, `state` + `nonce`, ID token verified against the provider's JWKS (`jose`). Microsoft's multi-tenant issuer is validated per `tid`. |
-| Verified email | 6-digit code (HMAC-hashed, 10-minute TTL, 5 attempts, rate-limited). No passwords. |
+| Candidate email | 6-digit code (HMAC-hashed, 10-minute TTL, 5 attempts, rate-limited). |
+| Admin email + password | Passwords use Node scrypt and are accepted only for users with staff membership in the requested tenant. Forgot-password requests return the same response whether or not a staff account exists; reset tokens are hashed, single-use, and expire after 30 minutes. Invited staff can use Forgot password to set an initial password. |
 
 Register these redirect URIs with each provider: `${API_ORIGIN}/api/auth/oidc/{google|microsoft|linkedin}/callback`.
 A provider is enabled only when both its client id and secret are set.
@@ -95,6 +96,13 @@ A provider is enabled only when both its client id and secret are set.
 
 Sessions are opaque random tokens (only the SHA-256 is stored), `HttpOnly`, `SameSite=Lax`, `__Host-` prefixed in
 production. State-changing requests require the `x-verity-csrf` header and a matching `Origin`.
+
+Apply database migrations and regenerate Prisma Client after schema changes:
+
+```bash
+npm run db:deploy
+npm run db:generate
+```
 
 ## What candidates see — and don't
 

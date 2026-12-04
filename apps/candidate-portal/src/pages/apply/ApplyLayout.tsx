@@ -76,10 +76,11 @@ export function ApplyLayout() {
     answers: d.answers ?? {},
   };
 
+  const basePrefix = pathname.startsWith(`/${tenant.slug}/`) ? `/${tenant.slug}` : "";
   const steps: StepKey[] = ["details", "resume", ...(d.job.questions.length ? (["questions"] as const) : []), "review"];
   const current = steps.indexOf(step as StepKey);
-  if (current === -1) return <Navigate to={`/${tenant.slug}/applications/${appId}/apply/details`} replace />;
-  const pathFor = (s: StepKey) => `/${tenant.slug}/applications/${appId}/apply/${s}`;
+  if (current === -1) return <Navigate to={`${basePrefix}/applications/${appId}/apply/details`} replace />;
+  const pathFor = (s: StepKey) => `${basePrefix}/applications/${appId}/apply/${s}`;
   const ctx: ApplyCtx = { draft: d, steps, pathFor, nextPath: (from) => pathFor(steps[steps.indexOf(from) + 1] ?? "review") };
 
   return (
@@ -92,7 +93,7 @@ export function ApplyLayout() {
               <Check size={16} className="text-ok" />
               {t("common.draftSaved")}
             </span>
-            <ButtonLink to={`/${tenant.slug}/applications`} variant="ghost">{t("common.saveAndExit")}</ButtonLink>
+            <ButtonLink to={`${basePrefix}/applications`} variant="ghost">{t("common.saveAndExit")}</ButtonLink>
           </div>
         </div>
       </header>

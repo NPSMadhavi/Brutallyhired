@@ -1,27 +1,36 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, tp } from "@/lib/api";
-import {
-  MOCK_APPLICATIONS,
-  MOCK_INTERVIEWS,
-  MOCK_JOBS,
-  MOCK_STAFF,
-  type AdminApplication,
-  type AdminInterview,
-  type AdminJob,
-  type AdminStaff,
+import type {
+  AdminApplication,
+  AdminInterview,
+  AdminJob,
+  AdminStaff,
 } from "./mockData";
+
+type AdminJobRecord = Omit<AdminJob, "description" | "updatedAt" | "department" | "workplaceType"> & {
+  summary: string;
+  experienceText: string | null;
+  employmentType: string;
+  department: string | null;
+  workplaceType: AdminJob["workplaceType"] | null;
+  updatedAt: string;
+};
+
+function mapJob(job: AdminJobRecord): AdminJob {
+  return {
+    ...job,
+    department: job.department || "",
+    workplaceType: job.workplaceType || "HYBRID",
+    description: job.summary,
+  };
+}
 
 export function useAdminJobs(slug: string) {
   return useQuery<{ items: AdminJob[] }>({
     queryKey: ["admin", slug, "jobs"],
     queryFn: async () => {
-      try {
-        const res = await api<{ items: AdminJob[] }>(tp(slug, "/admin/jobs"));
-        if (res && res.items && res.items.length > 0) return res;
-      } catch {
-        // Fallback to mock data if unauthenticated or empty database
-      }
-      return { items: MOCK_JOBS };
+      const response = await api<{ items: AdminJobRecord[] }>(tp(slug, "/admin/jobs"));
+      return { items: response.items.map(mapJob) };
     },
   });
 }
@@ -30,17 +39,8 @@ export function useAdminApplications(slug: string, stage?: string) {
   return useQuery<{ items: AdminApplication[] }>({
     queryKey: ["admin", slug, "applications", stage],
     queryFn: async () => {
-      try {
-        const query = stage ? `?stage=${stage}` : "";
-        const res = await api<{ items: AdminApplication[] }>(tp(slug, `/admin/applications${query}`));
-        if (res && res.items && res.items.length > 0) return res;
-      } catch {
-        // Fallback to mock data
-      }
-      if (stage && stage !== "ALL") {
-        return { items: MOCK_APPLICATIONS.filter((a) => a.stage === stage) };
-      }
-      return { items: MOCK_APPLICATIONS };
+      const query = stage && stage !== "ALL" ? `?${new URLSearchParams({ stage })}` : "";
+      return api<{ items: AdminApplication[] }>(tp(slug, `/admin/applications${query}`));
     },
   });
 }
@@ -48,23 +48,24 @@ export function useAdminApplications(slug: string, stage?: string) {
 export function useAdminInterviews(slug: string) {
   return useQuery<{ items: AdminInterview[] }>({
     queryKey: ["admin", slug, "interviews"],
-    queryFn: async () => {
-      return { items: MOCK_INTERVIEWS };
-    },
+    queryFn: () => api<{ items: AdminInterview[] }>(tp(slug, "/admin/interviews")),
   });
 }
 
 export function useAdminStaff(slug: string) {
   return useQuery<{ items: AdminStaff[] }>({
     queryKey: ["admin", slug, "staff"],
-    queryFn: async () => {
-      try {
-        const res = await api<{ items: AdminStaff[] }>(tp(slug, "/admin/staff"));
-        if (res && res.items && res.items.length > 0) return res;
-      } catch {
-        // Fallback to mock data
-      }
-      return { items: MOCK_STAFF };
+    queryFn: () => api<{ items: AdminStaff[] }>(tp(slug, "/admin/staff")),
+  });
+}
+
+export function useInviteStaff(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (member: { email: string; role: "ADMIN" | "RECRUITER" | "INTERVIEWER"; title?: string }) =>
+      api(tp(slug, "/admin/staff"), { json: member }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", slug, "staff"] });
     },
   });
 }
@@ -72,49 +73,43 @@ export function useAdminStaff(slug: string) {
 export function useChangeApplicationStage(slug: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, stage, note }: { id: string; stage: string; note?: string }) => {
-      try {
-        return await api(tp(slug, `/admin/applications/${id}/stage`), {
-          json: { stage, note },
-        });
-      } catch {
-        // Simulated local update if backend isn't authenticated yet
-        const app = MOCK_APPLICATIONS.find((a) => a.id === id);
-        if (app) app.stage = stage;
-        return app;
-      }
-    },
+    mutationFn: ({ id, stage, note }: { id: string; stage: string; note?: string }) =>
+      api(tp(slug, `/admin/applications/${encodeURIComponent(id)}/stage`), {
+        json: { stage, note },
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin", slug, "applications"] });
+      void qc.invalidateQueries({ queryKey: ["admin", slug, "applications"] });
     },
   });
 }
 
+type AdminJobDraft = Pick<AdminJob, "title" | "department" | "location" | "workplaceType" | "description"> & {
+  experience?: string;
+};
+
 export function useCreateJob(slug: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (jobData: Partial<AdminJob>) => {
-      try {
-        return await api(tp(slug, "/admin/jobs"), { json: jobData });
-      } catch {
-        const newJob: AdminJob = {
-          id: `job-${Date.now()}`,
-          externalRef: jobData.title?.toLowerCase().replace(/\s+/g, "-") || "job-ref",
-          title: jobData.title || "Untitled Role",
-          department: jobData.department || "General",
-          location: jobData.location || "Remote",
-          workplaceType: jobData.workplaceType || "REMOTE",
+    mutationFn: (jobData: AdminJobDraft) => {
+      const externalRef = `${jobData.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "job"}-${Date.now()}`;
+      return api(tp(slug, "/admin/jobs"), {
+        json: {
+          externalRef,
+          title: jobData.title,
+          department: jobData.department || undefined,
+          location: jobData.location,
+          employmentType: "FULL_TIME",
+          workplaceType: jobData.workplaceType,
+          experienceText: jobData.experience || undefined,
+          summary: jobData.description,
           status: "OPEN",
-          description: jobData.description || "",
-          updatedAt: new Date().toISOString(),
-          _count: { applications: 0 },
-        };
-        MOCK_JOBS.unshift(newJob);
-        return newJob;
-      }
+          requirements: [],
+          questions: [],
+        },
+      });
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin", slug, "jobs"] });
+      void qc.invalidateQueries({ queryKey: ["admin", slug, "jobs"] });
     },
   });
 }

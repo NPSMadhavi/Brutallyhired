@@ -10,6 +10,24 @@ export const emailCodeVerifySchema = z.object({
 });
 export type EmailCodeVerify = z.infer<typeof emailCodeVerifySchema>;
 
+const tenantSlugSchema = z.string().trim().min(1).max(64);
+
+export const adminPasswordLoginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1).max(128),
+  tenantSlug: tenantSlugSchema,
+});
+
+export const adminPasswordResetRequestSchema = z.object({
+  email: emailSchema,
+  tenantSlug: tenantSlugSchema,
+});
+
+export const adminPasswordResetSchema = z.object({
+  token: z.string().min(32).max(128),
+  password: z.string().min(1).max(128),
+});
+
 /** Relative in-app paths only — prevents open redirects. */
 export const returnToSchema = z
   .string()

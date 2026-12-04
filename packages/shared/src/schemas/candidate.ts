@@ -236,8 +236,8 @@ export const profileSchema = z.object({
         });
       }
     }),
-  experience: z.enum(EXPERIENCE_BANDS).optional(),
-  noticePeriod: z.enum(NOTICE_PERIODS).optional(),
+  experience: z.enum(EXPERIENCE_BANDS).nullish(),
+  noticePeriod: z.enum(NOTICE_PERIODS).nullish(),
 });
 export type ProfileInput = z.infer<typeof profileSchema>;
 

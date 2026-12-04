@@ -5,6 +5,7 @@ import { RequireAuth } from "@/components/layout/RequireAuth";
 import { TenantLayout } from "@/components/layout/TenantContext";
 import { PageLoader } from "@/components/ui/feedback";
 import { AdminDashboard } from "@/pages/admin/AdminDashboard";
+import { AdminResetPasswordPage } from "@/pages/admin/AdminResetPasswordPage";
 import { ApplicationsListPage } from "@/pages/applications/ApplicationsListPage";
 import { OverviewPage } from "@/pages/applications/OverviewPage";
 import { ScreeningTestPage } from "@/pages/applications/ScreeningTestPage";
@@ -36,9 +37,45 @@ const AdminInterviewRoomPage = lazy(() =>
 );
 
 const router = createBrowserRouter([
-  { path: "/", element: <SignInPage /> },
+  { path: "/", element: <NotFoundPage /> },
   { path: "/signin", element: <SignInPage /> },
+  { path: "/apply/:jobRef", element: <ApplyEntry /> },
+  {
+    element: <RequireAuth />,
+    children: [
+      {
+        path: "/applications/:appId/apply",
+        element: <ApplyLayout />,
+        children: [
+          { index: true, element: <Navigate to="details" replace /> },
+          { path: "details", element: <DetailsStep /> },
+          { path: "resume", element: <ResumeStep /> },
+          { path: "questions", element: <QuestionsStep /> },
+          { path: "review", element: <ReviewStep /> },
+        ],
+      },
+      { path: "/applications/:appId/submitted", element: <SubmittedPage /> },
+      {
+        element: <PortalLayout />,
+        children: [
+          { path: "/applications", element: <ApplicationsListPage /> },
+          { path: "/applications/:appId", element: <OverviewPage /> },
+          { path: "/applications/:appId/screening", element: <ScreeningTestPage /> },
+          { path: "/applications/:appId/assessments", element: <AssessmentsPage /> },
+          { path: "/applications/:appId/assessments/:inviteId", element: <AssessmentPage /> },
+          { path: "/applications/:appId/assessment/:inviteId", element: <AssessmentPage /> },
+          { path: "/applications/:appId/interviews", element: <InterviewsPage /> },
+          { path: "/applications/:appId/interviews/:roundId", element: <InterviewPage /> },
+          { path: "/applications/:appId/offer", element: <OfferPage /> },
+          { path: "/applications/:appId/onboarding", element: <OnboardingPage /> },
+          { path: "/notifications", element: <NotificationsPage /> },
+          { path: "/profile", element: <ProfilePage /> },
+        ],
+      },
+    ],
+  },
   { path: "/admin/login", element: <AdminDashboard /> },
+  { path: "/admin/reset-password", element: <AdminResetPasswordPage /> },
   {
     path: "/admin/interview-room",
     element: (
@@ -66,10 +103,10 @@ const router = createBrowserRouter([
           </Suspense>
         ),
       },
+      { path: "admin/reset-password", element: <AdminResetPasswordPage /> },
       { path: "admin", element: <AdminDashboard /> },
       { path: "admin/*", element: <AdminDashboard /> },
       { path: "dashboard", element: <AdminDashboard /> },
-      { path: "signin", element: <SignInPage /> },
       { path: "apply/:jobRef", element: <ApplyEntry /> },
       { path: "assessment/:inviteId", element: <AssessmentPage /> },
       { path: "assessments/:inviteId", element: <AssessmentPage /> },

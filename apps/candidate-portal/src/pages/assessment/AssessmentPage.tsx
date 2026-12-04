@@ -512,10 +512,10 @@ export function AssessmentPage() {
         portalPath: `/${tenant.slug}/applications/${appId}/interviews`,
         tenantSlug: tenant.slug,
         customSubject: isRound2
-          ? `Round 2 Assessment Submitted: ${jobTitle} — Brutallyhired`
+          ? `Round 2 Assessment Submitted: ${jobTitle} — TalentraAI`
           : passedRound1Auto
           ? `Congratulations! Selected & Shortlisted for Next Round — Book Your Slot (${jobTitle})`
-          : `Practical Assessment Submitted: ${jobTitle} — Brutallyhired`,
+          : `Practical Assessment Submitted: ${jobTitle} — TalentraAI`,
         customHeading: isRound2
           ? `Round 2 Technical Assessment Submitted Successfully`
           : passedRound1Auto
@@ -524,7 +524,7 @@ export function AssessmentPage() {
         customBody: isRound2
           ? `Dear ${candidateName}, your Round 2 assessment for the ${jobTitle} position has been successfully submitted. Our hiring panel has received your score and proctoring telemetry.`
           : passedRound1Auto
-          ? `Dear ${candidateName},\n\nCongratulations! Our AI evaluation of your Round 1 Assessment (${computedScore ?? 85}/100) met the required score for ${jobTitle} at Brutallyhired.\n\nYou are selected and shortlisted for the next round! Please book your preferred slot for the next round directly in your candidate portal.`
+          ? `Dear ${candidateName},\n\nCongratulations! Our AI evaluation of your Round 1 Assessment (${computedScore ?? 85}/100) met the required score for ${jobTitle} at TalentraAI.\n\nYou are selected and shortlisted for the next round! Please book your preferred slot for the next round directly in your candidate portal.`
           : `Dear ${candidateName}, your practical assessment for the ${jobTitle} position has been successfully submitted and received by our system. Our HR team is reviewing your submission and telemetry.`,
       });
 

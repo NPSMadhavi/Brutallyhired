@@ -60,6 +60,27 @@ export function useLogout() {
 export const useRequestCode = () =>
   useMutation({ mutationFn: (v: { email: string; tenant?: string }) => api<{ ok: true }>("/auth/email/request", { json: v }) });
 
+export function useAdminPasswordLogin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { email: string; password: string; tenantSlug: string }) =>
+      api<{ ok: true }>("/auth/password/login", { json: v }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.me }),
+  });
+}
+
+export const useRequestAdminPasswordReset = () =>
+  useMutation({
+    mutationFn: (v: { email: string; tenantSlug: string }) =>
+      api<{ ok: true }>("/auth/password/reset/request", { json: v }),
+  });
+
+export const useResetAdminPassword = () =>
+  useMutation({
+    mutationFn: (v: { token: string; password: string }) =>
+      api<{ ok: true }>("/auth/password/reset", { json: v }),
+  });
+
 export function useVerifyCode() {
   const qc = useQueryClient();
   return useMutation({

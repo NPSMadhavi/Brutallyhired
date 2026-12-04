@@ -4,12 +4,18 @@ import { PageLoader } from "@/components/ui/feedback";
 
 export function RequireAuth() {
   const me = useMe();
-  const { tenant = "" } = useParams();
   const loc = useLocation();
   if (me.isPending) return <PageLoader />;
   if (!me.data) {
+    const savedJobLink = sessionStorage.getItem("bh_candidate_job_link");
     const returnTo = `${loc.pathname}${loc.search}`;
-    return <Navigate to={`/${tenant}/signin?${new URLSearchParams({ returnTo })}`} replace />;
+    if (returnTo.includes("/apply/")) {
+      return <Navigate to={`/signin?${new URLSearchParams({ returnTo })}`} replace />;
+    }
+    if (savedJobLink) {
+      return <Navigate to={`/signin?${new URLSearchParams({ returnTo: savedJobLink })}`} replace />;
+    }
+    return <Navigate to="/" replace />;
   }
   return <Outlet />;
 }

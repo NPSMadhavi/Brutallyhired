@@ -103,8 +103,7 @@ export function DetailsStep() {
       <ProfileFields form={form} />
       <p className="text-[13px] text-ink-muted">{t("apply.details.note")}</p>
       <InlineError error={save.error} />
-      <div className="flex flex-wrap justify-between gap-3 border-t border-line-soft pt-5">
-        <ButtonLink to={`/${tenant.slug}/applications`} variant="ghost" size="lg">{t("common.back")}</ButtonLink>
+      <div className="flex flex-wrap justify-end gap-3 border-t border-line-soft pt-5">
         <Button type="submit" size="lg" loading={save.isPending}>{t("apply.details.next")}</Button>
       </div>
     </form>

@@ -1,7 +1,7 @@
 {
   "common": {
-    "appName": "Brutallyhired",
-    "poweredBy": "Powered by Brutallyhired",
+    "appName": "TalentraAI",
+    "poweredBy": "Powered by TalentraAI",
     
     "loading": "Loading…",
     "save": "Save",
@@ -71,6 +71,9 @@
     "payload_too_large": "That’s too large to upload.",
     "code_incorrect": "That code isn’t right. Check it and try again.",
     "code_invalid_or_expired": "That code has expired or been used. Request a new one.",
+    "invalid_credentials": "The email or password is incorrect, or this account does not have admin access.",
+    "rate_limit_exceeded": "Too many sign-in attempts. Wait for the limit to expire, then try again.",
+    "reset_invalid_or_expired": "This password reset link is invalid or has expired. Request a new one.",
     "login_expired": "Your sign-in took too long. Please try again.",
     "provider_denied": "Sign-in was cancelled.",
     "provider_unavailable": "That sign-in service isn’t responding. Try another method.",
@@ -174,7 +177,7 @@
       "notice": "Notice period",
       "select": "Select…",
       "note": "That’s all we need here. Your skills, education and work history come from your CV.",
-      "next": "Continue to resume"
+      "next": "Continue"
     },
     "resume": {
       "title": "Add your resume",
@@ -229,7 +232,7 @@
       "consentAccuracy": "The information I’ve given is accurate, and I understand it will be checked.",
       "consentPrivacy": "I’ve read the hiring privacy notice, including how AI helps organise my application.",
       "talentPool": "Keep my profile for other {{tenant}} roles for {{months}} months.",
-      "submit": "Submit application",
+      "submit": "Submit",
       "afterTitle": "After you submit",
       "after1Title": "Instant confirmation",
       "after1Body": "By email, with a link to track progress",

@@ -1,206 +1,171 @@
-import { useState } from "react";
-import { initials } from "@/lib/format";
+import { useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAdminPasswordLogin, useRequestAdminPasswordReset } from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
-import { Lock, Mail, Shield, Alert } from "@/components/ui/icons";
+import { Button } from "@/components/ui/Button";
+import { InlineError, Notice } from "@/components/ui/feedback";
+import { Field, Input } from "@/components/ui/form";
+import { initials } from "@/lib/format";
 
-interface AdminLoginPageProps {
-  onLoginSuccess?: () => void;
-}
-
-export function AdminLoginPage({ onLoginSuccess }: AdminLoginPageProps) {
+export function AdminLoginPage() {
   const tenant = useTenantCtx();
+  const navigate = useNavigate();
+  const returnTo = window.location.pathname === "/admin" ? "/admin" : `/${tenant.slug}/admin`;
+  const login = useAdminPasswordLogin();
+  const reset = useRequestAdminPasswordReset();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [forgotPassword, setForgotPassword] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
-  // Expected credentials are read strictly from environment (.env) with default fallback
-  const expectedEmail = (
-    import.meta.env.VITE_ADMIN_EMAIL ||
-    import.meta.env.ADMIN_EMAIL ||
-    "admin@brutallyhired.com"
-  ).trim();
+  const handleLogin = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    login.mutate(
+      { email, password, tenantSlug: tenant.slug },
+      { onSuccess: () => navigate(returnTo, { replace: true }) },
+    );
+  };
 
-  const expectedPassword = (
-    import.meta.env.VITE_ADMIN_PASSWORD ||
-    import.meta.env.ADMIN_PASSWORD ||
-    "Admin@123456"
-  ).trim();
-
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-
-    if (!email.trim() || !password) {
-      setError("Please enter both email and password.");
-      return;
-    }
-
-    setIsLoading(true);
-
-    // Brief timeout for smooth feedback
-    setTimeout(() => {
-      const enteredEmail = email.trim().toLowerCase();
-      const validEmail = expectedEmail.toLowerCase();
-
-      // Also allow any staff member registered in bh_admin_staff to log in with their email
-      let matchedStaff: { name?: string; email?: string; role?: string } | undefined;
-      try {
-        const rawStaff = localStorage.getItem("bh_admin_staff");
-        const staffList = rawStaff ? JSON.parse(rawStaff) : [];
-        if (Array.isArray(staffList)) {
-          matchedStaff = staffList.find(
-            (s: any) => String(s?.email || "").trim().toLowerCase() === enteredEmail
-          );
-        }
-      } catch {}
-
-      let customPassword: string | undefined;
-      try {
-        const rawPwds = localStorage.getItem("bh_admin_passwords");
-        const pwdsMap = rawPwds ? JSON.parse(rawPwds) : {};
-        if (pwdsMap && typeof pwdsMap[enteredEmail] === "string") {
-          customPassword = pwdsMap[enteredEmail];
-        }
-      } catch {}
-
-      const validPassword = customPassword ?? expectedPassword;
-
-      if ((enteredEmail === validEmail || Boolean(matchedStaff)) && password === validPassword) {
-        const resolvedName =
-          matchedStaff?.name ||
-          (enteredEmail === validEmail ? "Tanuja HR" : enteredEmail.split("@")[0] || "Interviewer");
-        const resolvedRole = matchedStaff?.role || "ADMIN";
-
-        sessionStorage.setItem("admin_authenticated", "true");
-        sessionStorage.setItem("admin_email", email.trim());
-        sessionStorage.setItem("admin_name", resolvedName);
-        sessionStorage.setItem("admin_role", resolvedRole);
-        setIsLoading(false);
-        if (onLoginSuccess) {
-          onLoginSuccess();
-        }
-      } else {
-        setIsLoading(false);
-        setError("Invalid email or password. Please check your admin credentials.");
-      }
-    }, 250);
+  const handleResetRequest = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    reset.mutate(
+      { email, tenantSlug: tenant.slug },
+      { onSuccess: () => setResetSent(true) },
+    );
   };
 
   return (
-    <div className="admin-portal flex min-h-screen flex-col justify-between bg-canvas text-ink">
-      {/* Top Header */}
-      <header className="border-b border-line bg-white/90 backdrop-blur px-6 py-4">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand font-display text-sm font-bold text-brand-fg shadow-sm"
-              aria-hidden
-            >
-              {initials(tenant.name)}
-            </span>
-            <div className="flex flex-col leading-tight">
-              <span className="font-display text-base font-bold tracking-tight text-ink">
-                {tenant.name}
-              </span>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                Admin Command Center
-              </span>
-            </div>
-          </div>
-        </div>
-      </header>
+    <div className="relative isolate flex min-h-screen flex-col overflow-hidden bg-white text-ink">
+      <div
+        className="pointer-events-none absolute left-1/2 top-1/2 h-[560px] w-[min(700px,100vw)] -translate-x-1/2 -translate-y-1/2 bg-[radial-gradient(ellipse_at_center,rgba(188,235,220,0.72)_0%,rgba(188,235,220,0.32)_50%,transparent_72%)]"
+        aria-hidden="true"
+      />
+      <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-10 sm:px-6">
+        <section className="w-full max-w-[405px] rounded-[22px] border border-white/80 bg-white/85 px-6 py-8 shadow-[0_24px_70px_rgba(16,87,68,0.12)] backdrop-blur-xl sm:px-8 sm:py-9">
+          <span
+            className="mx-auto flex h-[46px] w-[46px] items-center justify-center rounded-[13px] bg-[#0b624d] font-display text-sm font-bold text-white shadow-[0_8px_16px_rgba(11,98,77,0.28)]"
+            aria-hidden="true"
+          >
+            {initials(tenant.name)}
+          </span>
+          <h1 className="mt-5 text-center font-display text-[23px] font-bold tracking-tight text-[#172a25]">
+            {forgotPassword ? "Reset your password" : "Admin Sign In"}
+          </h1>
+          <p className="mx-auto mt-2 max-w-[340px] text-center text-sm leading-relaxed text-[#697b75]">
+            {forgotPassword
+              ? "Enter your administrator email and we’ll send you a password reset link."
+              : "Enter your administrator credentials to access the recruitment & management dashboard."}
+          </p>
 
-      {/* Login Card */}
-      <main className="flex flex-1 items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md rounded-2xl border border-line bg-white p-8 shadow-sm space-y-6">
-          <div className="flex flex-col items-center text-center space-y-2">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand/10 text-brand">
-              <Shield size={24} />
-            </div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
-              Admin Sign In
-            </h1>
-            <p className="text-xs text-ink-muted max-w-xs">
-              Enter your administrator credentials to access the recruitment & management dashboard.
-            </p>
-          </div>
-
-          {error && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-              <Alert size={16} className="shrink-0 text-rose-600 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="admin-email"
-                className="block text-xs font-semibold uppercase tracking-wider text-ink-muted"
+          {forgotPassword ? (
+            <form className="mt-7 flex flex-col gap-4" onSubmit={handleResetRequest}>
+              {resetSent ? (
+                <Notice tone="ok">
+                  If an administrator account matches this email, a password reset link will be sent shortly.
+                </Notice>
+              ) : (
+                <Field label="ADMIN EMAIL" htmlFor="admin-email">
+                  <Input
+                    id="admin-email"
+                    type="email"
+                    name="email"
+                    autoComplete="email"
+                    placeholder="name@company.com"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    required
+                  />
+                </Field>
+              )}
+              <InlineError error={reset.error} />
+              {!resetSent && (
+                <Button type="submit" block size="lg" loading={reset.isPending} className="rounded-[11px] bg-[#0b624d] shadow-[0_8px_16px_rgba(11,98,77,0.22)] hover:bg-[#09553f]">
+                  Send reset link
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="text"
+                className="self-center text-sm"
+                onClick={() => {
+                  setForgotPassword(false);
+                  setResetSent(false);
+                  reset.reset();
+                }}
               >
-                Admin Email
-              </label>
-              <div className="relative">
-                <input
+                Back to sign in
+              </Button>
+            </form>
+          ) : (
+            <form className="mt-7 flex flex-col gap-4" onSubmit={handleLogin}>
+              <Field label="ADMIN EMAIL" htmlFor="admin-email">
+                <Input
                   id="admin-email"
                   type="email"
-                  required
-                  autoFocus
+                  name="email"
+                  autoComplete="username"
+                  placeholder="name@company.com"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Enter admin email"
-                  className="w-full rounded-xl border border-line bg-canvas px-3.5 py-2.5 pl-10 text-sm text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand transition-all"
-                />
-                <span className="absolute left-3 top-3 text-ink-muted">
-                  <Mail size={16} />
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="admin-password"
-                className="block text-xs font-semibold uppercase tracking-wider text-ink-muted"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="admin-password"
-                  type="password"
+                  onChange={(event) => setEmail(event.target.value)}
                   required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password"
-                  className="w-full rounded-xl border border-line bg-canvas px-3.5 py-2.5 pl-10 text-sm text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand transition-all"
                 />
-                <span className="absolute left-3 top-3 text-ink-muted">
-                  <Lock size={16} />
-                </span>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-brand py-2.5 px-4 font-display text-sm font-bold text-brand-fg shadow-sm hover:opacity-90 active:scale-[0.99] transition-all disabled:opacity-50"
-            >
-              {isLoading ? (
-                <span>Signing in...</span>
-              ) : (
-                <>
-                  <Lock size={16} />
-                  <span>Sign In as Admin</span>
-                </>
-              )}
-            </button>
-          </form>
-        </div>
+              </Field>
+              <Field
+                label={
+                  <div className="flex items-center justify-between gap-2">
+                    <span>PASSWORD</span>
+                    <button
+                      type="button"
+                      className="font-semibold text-[#0b624d] hover:underline"
+                      onClick={() => {
+                        setForgotPassword(true);
+                        login.reset();
+                      }}
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                }
+                htmlFor="admin-password"
+              >
+                <div className="relative">
+                  <Input
+                    id="admin-password"
+                    type={showPassword ? "text" : "password"}
+                    name="password"
+                    autoComplete="current-password"
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    className="pr-16"
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="absolute inset-y-0 right-3 text-xs font-semibold text-[#687771] hover:text-[#0b624d]"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? "Hide" : "Show"}
+                  </button>
+                </div>
+              </Field>
+              <InlineError error={login.error} />
+              <Button
+                type="submit"
+                block
+                size="lg"
+                loading={login.isPending}
+                className="mt-1 rounded-[11px] bg-[#0b624d] shadow-[0_8px_16px_rgba(11,98,77,0.22)] hover:bg-[#09553f]"
+              >
+                Sign In as Admin
+              </Button>
+            </form>
+          )}
+        </section>
       </main>
-
-      {/* Footer */}
-      <footer className="border-t border-line py-4 px-6 text-center text-xs text-ink-muted">
+      <footer className="relative z-10 px-4 pb-7 text-center text-xs text-[#71817b]">
         © {new Date().getFullYear()} {tenant.name} · Admin Control Center
       </footer>
     </div>

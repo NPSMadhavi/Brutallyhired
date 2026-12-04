@@ -59,10 +59,10 @@ export function OfferPage() {
     ],
     message:
       customTerms?.message ||
-      "We were thoroughly impressed by your performance in the assessment and technical interview rounds. We are delighted to extend this formal offer to join our engineering organization at Brutallyhired.",
+      "We were thoroughly impressed by your performance in the assessment and technical interview rounds. We are delighted to extend this formal offer to join our engineering organization at TalentraAI.",
     letter: {
       id: "formal-offer-letter",
-      name: "Brutallyhired_Official_Offer_Letter.pdf",
+      name: "TalentraAI_Official_Offer_Letter.pdf",
       sizeBytes: 184520,
     },
     recruiter: {

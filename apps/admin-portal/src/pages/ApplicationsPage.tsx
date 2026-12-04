@@ -3,7 +3,7 @@ import { useAdminApplications, useChangeApplicationStage } from "@/api/adminApi"
 import { useTenant } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { Card, Fact, Pill, SectionTitle } from "@/components/ui/Card";
-import { Modal, PageLoader } from "@/components/ui/feedback";
+import { ErrorState, Modal, PageLoader } from "@/components/ui/feedback";
 import {
   Alert,
   Arrow,
@@ -39,12 +39,13 @@ export function ApplicationsPage() {
   const [activeApp, setActiveApp] = useState<AdminApplication | null>(null);
   const [stageChangeNote, setStageChangeNote] = useState("");
 
-  const { data, isLoading } = useAdminApplications(tenant.slug);
+  const { data, isLoading, isError, error, refetch } = useAdminApplications(tenant.slug);
   const changeStageMutation = useChangeApplicationStage(tenant.slug);
 
   if (isLoading) {
     return <PageLoader text="Loading candidate pipeline..." />;
   }
+  if (isError) return <ErrorState error={error} onRetry={() => void refetch()} />;
 
   const applications = data?.items || [];
 
@@ -85,6 +86,7 @@ export function ApplicationsPage() {
       </div>
 
       {/* Stage Tabs */}
+      {changeStageMutation.isError && <ErrorState error={changeStageMutation.error} />}
       <div className="flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-1.5 shadow-sm">
         {STAGES.map((st) => {
           const count =

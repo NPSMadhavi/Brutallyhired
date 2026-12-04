@@ -35,6 +35,7 @@ export interface SendOptions {
   locale?: string | null;
   /** In-app path for the call-to-action button. */
   path?: string;
+  buttonLabel?: string;
   subject?: string;
   heading?: string;
   body?: string;
@@ -68,7 +69,7 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
 <tr><td style="padding:20px 32px 0;font-size:21px;font-weight:700;color:#0F172A;line-height:1.3">${escapeHtml(heading)}</td></tr>
 <tr><td style="padding:12px 32px 0;font-size:14.5px;line-height:1.65;color:#334155">${escapeHtml(body).replace(/\n/g, "<br>")}</td></tr>
 ${highlight ? `<tr><td style="padding:20px 32px 0"><div style="font-size:30px;font-weight:800;letter-spacing:8px;background:#F1F5F9;border:1px solid #E2E8F0;border-radius:12px;padding:16px;text-align:center;color:#0F172A">${escapeHtml(highlight)}</div></td></tr>` : ""}
-${url ? `<tr><td style="padding:24px 32px 0"><a href="${escapeHtml(url)}" style="display:inline-block;background:${escapeHtml(brand)};color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:10px">${escapeHtml(cat.layout.button)}</a></td></tr>` : ""}
+${url ? `<tr><td style="padding:24px 32px 0"><a href="${escapeHtml(url)}" style="display:inline-block;background:${escapeHtml(brand)};color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:10px">${escapeHtml(opts.buttonLabel || cat.layout.button)}</a></td></tr>` : ""}
 <tr><td style="padding:28px 32px 26px;margin-top:20px;border-top:1px solid #F1F5F9;font-size:12px;color:#64748B;line-height:1.5">${escapeHtml(fill(cat.layout.footer, vars).replace(/Brutallyhired/gi, "Talentra AI"))}</td></tr>
 </table></td></tr></table></body></html>`;
   const text = [heading, "", body, highlight ?? "", url ?? ""].filter(Boolean).join("\n");

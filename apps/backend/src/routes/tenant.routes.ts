@@ -9,7 +9,6 @@ export const tenantRoutes = Router({ mergeParams: true });
 tenantRoutes.get("/", c.getTenant);
 tenantRoutes.get("/jobs", c.listJobs);
 tenantRoutes.get("/jobs/:ref", c.getJob);
-tenantRoutes.delete("/applications/:id", c.deleteApplicationDirect);
 tenantRoutes.get("/jobs-draft", c.getJobDraft);
 tenantRoutes.post("/jobs-draft", c.saveJobDraft);
 tenantRoutes.post("/jobs-publish", c.publishJobDirect);

@@ -46,7 +46,9 @@ export function SubmittedPage() {
         <div className="page flex min-h-[72px] items-center"><BrandMark /></div>
       </header>
       <main className="mx-auto flex w-full max-w-[880px] flex-col items-center gap-7 px-6 py-16 text-center">
-        <span className="flex h-[88px] w-[88px] items-center justify-center rounded-full bg-ok-soft text-ok-ink shadow-[0_0_0_12px_#F0FAF7]"><Check size={44} /></span>
+        <span className="success-check flex h-[88px] w-[88px] items-center justify-center rounded-full bg-ok-soft text-ok-ink shadow-[0_0_0_12px_#F0FAF7]">
+          <Check size={44} />
+        </span>
         <div className="flex flex-col items-center gap-3">
           <h1 className="text-4xl">{t("apply.submitted.title")}</h1>
           <p className="max-w-[560px] text-[17px] leading-relaxed text-ink-2">{t("apply.submitted.body", { job: o.job.title, tenant: tenant.name })}</p>

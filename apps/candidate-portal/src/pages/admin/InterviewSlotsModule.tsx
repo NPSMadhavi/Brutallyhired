@@ -1232,7 +1232,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
         return (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[330px_minmax(0,1fr)]">
             {/* Left: Admin Global Time-Window Slot Configurator */}
-            <Card className="self-start space-y-4 rounded-2xl border-[#E1EAE6] p-5 lg:sticky lg:bottom-4">
+            <Card className="self-start space-y-4 rounded-2xl border-[#E1EAE6] p-5 lg:sticky lg:top-4">
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-base font-semibold text-[#14211D]">Set interview timings</h2>
@@ -1377,7 +1377,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
 
             {/* Right: Weekly Calendar Grid */}
             <Card className="min-w-0 space-y-4 rounded-2xl border-[#E1EAE6] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-white py-1 lg:sticky lg:top-0 lg:z-30">
                 <div className="flex items-center gap-2">
                   <Calendar size={18} className="text-[#0F624D]" />
                   <span className="text-base font-semibold text-[#14211D]">
@@ -1411,10 +1411,10 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
-                <div className="min-w-[900px] overflow-hidden rounded-xl border border-[#E2EAE6] bg-white">
+              <div className="overflow-x-auto lg:overflow-visible">
+                <div className="min-w-[900px] rounded-xl border border-[#E2EAE6] bg-white lg:min-w-0">
                   {/* Day Header */}
-                  <div className="grid grid-cols-8 border-b border-[#E2EAE6] bg-[#FBFCFB]">
+                  <div className="grid grid-cols-8 border-b border-[#E2EAE6] bg-[#FBFCFB] lg:sticky lg:top-[52px] lg:z-20">
                     <div className="p-2 text-[10px] font-semibold text-ink-muted" />
                     {weekDays.map((wd) => (
                       <div

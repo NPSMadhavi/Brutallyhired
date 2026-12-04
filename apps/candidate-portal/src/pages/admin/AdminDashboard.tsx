@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { Card, Fact, Pill, SectionTitle } from "@/components/ui/Card";
-import { Modal, Spinner } from "@/components/ui/feedback";
+import { ErrorState, Modal, PageLoader, Spinner } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { WordRichTextEditor } from "@/components/ui/WordRichTextEditor";
 import {
@@ -44,8 +44,9 @@ import {
 } from "@/components/ui/icons";
 import { Avatar, ScoreBadge, StagePill } from "@/components/ui/misc";
 import { ResumeDocViewer } from "@/components/common/ResumeDocViewer";
-import { pullSharedAdminState, pushSharedAdminState } from "@/lib/sharedStateSync";
 import { applyBrand } from "@/lib/brand";
+import { api, ApiError, tp } from "@/lib/api";
+import { useLogout, useMe } from "@/api/hooks";
 import { initials } from "@/lib/format";
 import { generateJobDescription, generateJobDescriptionHtml } from "@/lib/jobGenerator";
 import { JobDescriptionEditor } from "./JobDescriptionEditor";
@@ -76,9 +77,126 @@ interface JobItem {
   jdVersion?: number;
   publishedChannels?: string[];
   workplaceType: "REMOTE" | "HYBRID" | "ONSITE";
+  employmentType?: string;
   status: "OPEN" | "DRAFT" | "CLOSED";
   description: string;
   applicantCount: number;
+  requirements?: Array<{ label: string; kind: "HARD" | "PREFERRED"; keywords: string[]; weight: number }>;
+  questions?: Array<{ prompt: string; helpText: string | null; type: "TEXT" | "SINGLE_CHOICE" | "NUMBER"; options: string[]; required: boolean }>;
+}
+
+interface AdminJobRecord {
+  id: string;
+  externalRef: string;
+  title: string;
+  department: string | null;
+  location: string;
+  employmentType: string;
+  workplaceType: string | null;
+  experienceText: string | null;
+  summary: string;
+  status: JobItem["status"];
+  version: number;
+  _count: { applications: number };
+  requirements: NonNullable<JobItem["requirements"]>;
+  questions: NonNullable<JobItem["questions"]>;
+}
+
+interface AdminApplicationRecord {
+  id: string;
+  stage: string;
+  submittedAt: string | null;
+  createdAt: string;
+  screeningResult: unknown;
+  user: {
+    email: string;
+    displayName: string | null;
+    candidates: Array<{ firstName: string | null; lastName: string | null; phone: string | null; city: string | null; experience: string | null }>;
+  };
+  job: { title: string; department: string | null };
+  scores: Array<{ total: number }>;
+}
+
+interface AdminStaffRecord {
+  id: string;
+  role: StaffItem["role"];
+  title: string | null;
+  user: { email: string; displayName: string | null };
+}
+
+function mapAdminJob(job: AdminJobRecord): JobItem {
+  const workplaceType = job.workplaceType === "REMOTE" || job.workplaceType === "ONSITE" ? job.workplaceType : "HYBRID";
+  return {
+    id: job.id,
+    externalRef: job.externalRef,
+    title: job.title,
+    department: job.department || "Technology",
+    location: job.location,
+    experience: job.experienceText || undefined,
+    keywords: (job.requirements || []).flatMap((requirement) => requirement.keywords || []).join(", "),
+    jdVersion: job.version,
+    workplaceType,
+    employmentType: job.employmentType,
+    status: job.status,
+    description: job.summary,
+    applicantCount: job._count?.applications ?? 0,
+    requirements: job.requirements || [],
+    questions: job.questions || [],
+  };
+}
+
+function toAdminJobPayload(job: JobItem) {
+  const keywords = (job.keywords || "")
+    .split(",")
+    .map((keyword) => keyword.trim().slice(0, 60))
+    .filter(Boolean)
+    .slice(0, 20);
+  return {
+    externalRef: job.externalRef.slice(0, 80),
+    title: (job.title || "Untitled Role").slice(0, 200),
+    department: job.department?.slice(0, 120) || undefined,
+    location: (job.location || "Remote").slice(0, 200),
+    employmentType: (job.employmentType || "FULL_TIME").slice(0, 80),
+    workplaceType: job.workplaceType,
+    experienceText: job.experience?.slice(0, 80) || undefined,
+    summary: (job.description || job.title || "Job description").slice(0, 50000),
+    status: job.status,
+    requirements: job.requirements?.length
+      ? job.requirements
+      : keywords.length
+        ? [{ label: "Required skills", kind: "HARD" as const, keywords, weight: 1 }]
+        : [],
+    questions: job.questions || [],
+  };
+}
+
+function adminErrorMessage(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiError)) return fallback;
+  if (error.code === "job_has_applications") return "This job has applications and cannot be deleted. Close it to preserve applicant history.";
+  if (error.status === 401 || error.status === 403) return "Your account is not authorized to make this change.";
+  if (error.status === 0) return "The server could not be reached. Check the connection and retry.";
+  return `${fallback} (server error: ${error.code})`;
+}
+
+function mapAdminApplication(application: AdminApplicationRecord): ApplicationItem {
+  const profile = application.user.candidates?.[0];
+  const score = application.scores[0]?.total ?? 0;
+  const candidateName = application.user.displayName || [profile?.firstName, profile?.lastName].filter(Boolean).join(" ");
+  return {
+    id: application.id,
+    candidateName: candidateName || application.user.email,
+    email: application.user.email,
+    phone: profile?.phone || undefined,
+    city: profile?.city || undefined,
+    experience: profile?.experience || undefined,
+    jobTitle: application.job.title,
+    department: application.job.department || undefined,
+    stage: application.stage,
+    score,
+    submittedAt: application.submittedAt || application.createdAt,
+    hardScore: score,
+    preferredScore: score,
+  };
 }
 
 interface ApplicationItem {
@@ -389,18 +507,15 @@ function AdminSubPage({
 export function AdminDashboard() {
   const tenant = useTenantCtx();
   const navigate = useNavigate();
-
-  // Authentication gate for Admin Portal
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return sessionStorage.getItem("admin_authenticated") === "true";
-  });
+  const me = useMe();
+  const logout = useLogout();
+  const staffMembership = me.data?.staffOf.find((membership) => membership.tenantSlug === tenant.slug);
+  const hasStaffAccess = Boolean(staffMembership);
 
   const handleSignOut = () => {
-    sessionStorage.removeItem("admin_authenticated");
-    sessionStorage.removeItem("admin_email");
-    sessionStorage.removeItem("admin_name");
-    sessionStorage.removeItem("admin_role");
-    setIsAuthenticated(false);
+    logout.mutate(undefined, {
+      onSuccess: () => navigate("/admin", { replace: true }),
+    });
   };
 
   // Active navigation tab
@@ -409,34 +524,11 @@ export function AdminDashboard() {
   >("dashboard");
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(["dashboard"]));
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [currentAdminRole, setCurrentAdminRole] = useState<"ADMIN" | "RECRUITER" | "INTERVIEWER">("ADMIN");
 
-  // State data (dynamically managed, no hardcoded jobs)
-  const [jobs, setJobs] = useState<JobItem[]>(() => {
-    const saved = localStorage.getItem("bh_admin_jobs");
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      } catch {
-        // ignore parsing errors
-      }
-    }
-    return [];
-  });
-
-  const [applications, setApplications] = useState<ApplicationItem[]>(() => {
-    const saved = localStorage.getItem("bh_admin_applications");
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch {
-        // ignore parsing errors
-      }
-    }
-    return [];
-  });
+  const [jobs, setJobs] = useState<JobItem[]>([]);
+  const [applications, setApplications] = useState<ApplicationItem[]>([]);
+  const [databaseLoading, setDatabaseLoading] = useState(true);
+  const [databaseError, setDatabaseError] = useState<unknown>(null);
 
   const [candidateJobFilter, setCandidateJobFilter] = useState("ALL");
   const [candPage, setCandPage] = useState(1);
@@ -789,6 +881,15 @@ export function AdminDashboard() {
 
   const handleAssignRoundOne = async (app: ApplicationItem) => {
     const examUrl = `${window.location.origin}/${tenant.slug}/applications/${app.id}/assessments/invite-${app.id}`;
+    try {
+      await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(app.id)}/stage`), {
+        method: "POST",
+        json: { stage: "ASSESSMENT", note: "Round 1 practical assessment assigned." },
+      });
+    } catch (error) {
+      showFeedback(adminErrorMessage(error, "Unable to update the application stage. Please retry."), "error");
+      return;
+    }
 
     const updated = applications.map((a) =>
       a.id === app.id
@@ -867,6 +968,16 @@ export function AdminDashboard() {
   const handleConfirmSelectRound1AndSendSlots = async () => {
     const target = round2SlotTargetApp || activeReviewApp;
     if (!target) return;
+
+    try {
+      await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(target.id)}/stage`), {
+        method: "POST",
+        json: { stage: "INTERVIEW", note: "Candidate selected for Round 2." },
+      });
+    } catch (error) {
+      showFeedback(adminErrorMessage(error, "Unable to advance this application. Please retry."), "error");
+      return;
+    }
 
     const updated = applications.map((a) =>
       a.id === target.id
@@ -1145,80 +1256,76 @@ export function AdminDashboard() {
     onConfirm: () => void;
   } | null>(null);
 
-  // Team (Staff) State with LocalStorage Persistence
-  const [staff, setStaff] = useState<StaffItem[]>(() => {
+  const [staff, setStaff] = useState<StaffItem[]>([]);
+
+  const reloadDatabaseData = useCallback(async () => {
+    setDatabaseLoading(true);
+    setDatabaseError(null);
     try {
-      const stored = localStorage.getItem("bh_admin_staff");
-      if (stored) return JSON.parse(stored);
-    } catch { }
-    return [
-      { id: "st-1", name: "Tanuja HR", email: "hr@brutallyhired.com", role: "ADMIN", title: "HR Director & Administrator" },
-      { id: "st-2", name: "Chandra Talent", email: "recruiting@brutallyhired.com", role: "RECRUITER", title: "Senior Tech Talent Partner" },
-      { id: "st-3", name: "Arun K.", email: "arun.arch@brutallyhired.com", role: "INTERVIEWER", title: "Principal Software Architect" },
-    ];
-  });
+      const base = tp(tenant.slug, "/admin");
+      const [jobResponse, applicationResponse, staffResponse, interviewResponse, candidateResponse] = await Promise.all([
+        api<{ items: AdminJobRecord[] }>(`${base}/jobs`),
+        api<{ items: AdminApplicationRecord[] }>(`${base}/applications`),
+        api<{ items: AdminStaffRecord[] }>(`${base}/staff`),
+        api<{ items: InterviewItem[] }>(`${base}/interviews`),
+        api<{ items: Array<{ id: string; email: string; firstName: string | null; lastName: string | null; displayName: string | null; phone: string | null; city: string | null; experience: string | null; createdAt: string }> }>(`${base}/candidates`),
+      ]);
+      setJobs(jobResponse.items.map(mapAdminJob));
+      const mappedApps = applicationResponse.items.map(mapAdminApplication);
+      const appEmails = new Set(mappedApps.map((a) => a.email.toLowerCase()));
+      const extraCandidates: ApplicationItem[] = candidateResponse.items
+        .filter((c) => !appEmails.has(c.email.toLowerCase()))
+        .map((c) => ({
+          id: `cand_only_${c.id}`,
+          reference: `CAND-${c.id.slice(-6).toUpperCase()}`,
+          candidateName: c.displayName || [c.firstName, c.lastName].filter(Boolean).join(" ") || c.email.split("@")[0] || c.email,
+          email: c.email,
+          jobId: "",
+          jobTitle: "Profile Registered (No Application Yet)",
+          department: "General",
+          stage: "DRAFT",
+          submittedAt: c.createdAt,
+          score: 0,
+          hardScore: 0,
+          preferredScore: 0,
+          matchScore: 0,
+          eligible: true,
+          phone: c.phone || undefined,
+          city: c.city || undefined,
+          experience: c.experience || undefined,
+        }));
+      setApplications([...mappedApps, ...extraCandidates]);
+      setInterviews(interviewResponse.items);
+      setStaff(staffResponse.items.map((member) => ({
+        id: member.id,
+        name: member.user.displayName || member.user.email.split("@")[0] || member.user.email,
+        email: member.user.email,
+        role: member.role,
+        title: member.title || "",
+      })));
+    } catch (error) {
+      setDatabaseError(error);
+    } finally {
+      setDatabaseLoading(false);
+    }
+  }, [tenant.slug, staffMembership?.role]);
 
-  // Cross-browser shared state sync (keeps Edge, Chrome, and Candidate Portal aligned)
-  const [sharedHydrated, setSharedHydrated] = useState(false);
   useEffect(() => {
-    let active = true;
-    const syncFromBackend = async () => {
-      const changed = await pullSharedAdminState(tenant.slug);
-      if (!active) return;
-      if (changed) {
-        try {
-          const j = localStorage.getItem("bh_admin_jobs");
-          if (j) setJobs(JSON.parse(j));
-          const a = localStorage.getItem("bh_admin_applications");
-          if (a) setApplications(JSON.parse(a));
-          const iv = localStorage.getItem("bh_admin_interviews");
-          if (iv) setInterviews(JSON.parse(iv));
-          const st = localStorage.getItem("bh_admin_staff");
-          if (st) setStaff(JSON.parse(st));
-        } catch {}
-      }
-      setSharedHydrated(true);
-    };
-    void syncFromBackend();
-    const onFocus = () => void syncFromBackend();
+    if (!hasStaffAccess) return;
+    void reloadDatabaseData();
+    const onFocus = () => void reloadDatabaseData();
     window.addEventListener("focus", onFocus);
-    const interval = window.setInterval(() => void syncFromBackend(), 8000);
-  return () => {
-      active = false;
-      window.removeEventListener("focus", onFocus);
-      window.clearInterval(interval);
-    };
-  }, [tenant.slug]);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [hasStaffAccess, reloadDatabaseData]);
 
-  useEffect(() => {
-    if (!sharedHydrated) return;
-    if (jobs.length === 0 && applications.length === 0 && interviews.length === 0) return;
-    const timer = window.setTimeout(() => {
-      void pushSharedAdminState(tenant.slug, {
-        bh_admin_jobs: jobs,
-        bh_admin_applications: applications,
-        bh_admin_interviews: interviews,
-        bh_admin_staff: staff,
-      });
-    }, 300);
-  return () => window.clearTimeout(timer);
-  }, [sharedHydrated, tenant.slug, jobs, applications, interviews, staff]);
-
-  // Resolve the currently logged-in admin / interviewer from sessionStorage + staff directory
   const loggedInAdmin = useMemo(() => {
-    const email = (sessionStorage.getItem("admin_email") || "admin@brutallyhired.com").trim();
-    const matched = staff.find((s) => s.email.toLowerCase() === email.toLowerCase());
-    const name =
-      sessionStorage.getItem("admin_name") ||
-      matched?.name ||
-      (email.toLowerCase() === "admin@brutallyhired.com" ? "Tanuja HR" : email.split("@")[0] || "Admin");
-    const role =
-      ((sessionStorage.getItem("admin_role") || matched?.role || currentAdminRole) as
-        | "ADMIN"
-        | "RECRUITER"
-        | "INTERVIEWER");
-    return { name, email, role };
-  }, [isAuthenticated, staff, currentAdminRole]);
+    const email = me.data?.email || "";
+    return {
+      name: me.data?.displayName || email.split("@")[0] || "Admin",
+      email,
+      role: staffMembership?.role || "INTERVIEWER",
+    };
+  }, [me.data, staffMembership]);
 
   // Candidate CRUD States
   const [addCandOpen, setAddCandOpen] = useState(false);
@@ -1233,13 +1340,8 @@ export function AdminDashboard() {
 
   const [editingCandidate, setEditingCandidate] = useState<ApplicationItem | null>(null);
   const [editCandName, setEditCandName] = useState("");
-  const [editCandEmail, setEditCandEmail] = useState("");
   const [editCandPhone, setEditCandPhone] = useState("");
   const [editCandCity, setEditCandCity] = useState("");
-  const [editCandJob, setEditCandJob] = useState("");
-  const [editCandStage, setEditCandStage] = useState("SUBMITTED");
-  const [editCandExp, setEditCandExp] = useState("");
-  const [editCandScore, setEditCandScore] = useState(85);
 
   // Job CRUD States
   const [editingJob, setEditingJob] = useState<JobItem | null>(null);
@@ -1260,10 +1362,28 @@ export function AdminDashboard() {
   const [editingStaff, setEditingStaff] = useState<StaffItem | null>(null);
   const [staffName, setStaffName] = useState("");
   const [staffTitle, setStaffTitle] = useState("");
+  const [staffPassword, setStaffPassword] = useState("");
   const [editStaffName, setEditStaffName] = useState("");
-  const [editStaffEmail, setEditStaffEmail] = useState("");
   const [editStaffRole, setEditStaffRole] = useState<"ADMIN" | "RECRUITER" | "INTERVIEWER">("RECRUITER");
   const [editStaffTitle, setEditStaffTitle] = useState("");
+  const [editStaffPassword, setEditStaffPassword] = useState("");
+
+  // My Profile CRUD States
+  const [profileName, setProfileName] = useState(me.data?.displayName || "");
+  const [profileTitle, setProfileTitle] = useState("");
+  const [profilePassword, setProfilePassword] = useState("");
+  const [profileConfirmPassword, setProfileConfirmPassword] = useState("");
+  const [showProfilePassword, setShowProfilePassword] = useState(false);
+  const [showProfileConfirmPassword, setShowProfileConfirmPassword] = useState(false);
+  const [showStaffPassword, setShowStaffPassword] = useState(false);
+  const [showEditStaffPassword, setShowEditStaffPassword] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+
+  useEffect(() => {
+    setProfileName(me.data?.displayName || loggedInAdmin.name || "");
+    const myStaff = staff.find((s) => s.email.toLowerCase() === (me.data?.email || "").toLowerCase());
+    if (myStaff) setProfileTitle(myStaff.title || "");
+  }, [me.data?.displayName, me.data?.email, loggedInAdmin.name, staff]);
 
   // Modals & Controls
   const [viewJobModal, setViewJobModal] = useState<JobItem | null>(null);
@@ -1353,7 +1473,7 @@ export function AdminDashboard() {
   const [shareJobModal, setShareJobModal] = useState<JobItem | null>(null);
 
   const getJobApplyUrl = (j: JobItem) => {
-    return `${window.location.origin}/${tenant.slug}/apply/${j.externalRef}`;
+    return `${window.location.origin}/apply/${j.externalRef}`;
   };
 
   const handleCopyJobLink = (j: JobItem) => {
@@ -1484,15 +1604,19 @@ export function AdminDashboard() {
   };
 
   const handlePublishJd = async (finalHtml: string, channels: string[]) => {
-    const finalDesc = finalHtml.trim();
-    const externalRef =
-      newJobTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") ||
-      `job-${Date.now()}`;
+    const finalDesc = finalHtml.trim() || `<p>${newJobTitle.trim()}</p>`;
+    const slugBase =
+      newJobTitle
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 60) || "job";
+    const externalRef = `${slugBase}-${Date.now()}`;
 
     const newJobItem: JobItem = {
-      id: `job-${Date.now()}`,
+      id: "",
       externalRef,
-      title: newJobTitle.trim(),
+      title: newJobTitle.trim() || "Untitled Role",
       department: newJobDept.trim() || "Technology",
       location: newJobLoc.trim() || "Remote",
       experience: newJobExp.trim() || undefined,
@@ -1501,34 +1625,30 @@ export function AdminDashboard() {
       publishedChannels: channels.length > 0 ? channels : ["Brutallyhired Portal"],
       workplaceType: newJobWorkplace,
       status: "OPEN",
-      description: finalDesc, // The final edited JD!
+      employmentType: "FULL_TIME",
+      description: finalDesc,
       applicantCount: 0,
+      requirements: [],
+      questions: [],
     };
 
-    const updated = [newJobItem, ...jobs];
-    setJobs(updated);
-    localStorage.setItem("bh_admin_jobs", JSON.stringify(updated));
-    localStorage.removeItem("bh_admin_job_draft");
-    setHasDraftLoaded(false);
-    autoGenerateScreeningQuestionsForJob(newJobItem);
-
     try {
-      await fetch(`/api/t/${tenant.slug}/jobs-publish`, {
+      const created = await api<AdminJobRecord>(tp(tenant.slug, "/admin/jobs"), {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        body: JSON.stringify({
-          title: newJobTitle.trim(),
-          department: newJobDept.trim() || "Technology",
-          location: newJobLoc.trim() || "Remote",
-          experience: newJobExp.trim() || undefined,
-          keywords: newJobKeywords.trim() || undefined,
-          publishedChannels: channels,
-          workplaceType: newJobWorkplace,
-          description: finalDesc, // Final edited JD!
-        }),
+        json: toAdminJobPayload(newJobItem),
       });
-    } catch (e) {
-      console.warn("Backend publish fallback to local:", e);
+      const savedJob = mapAdminJob(created);
+      setJobs((current) => [savedJob, ...current]);
+      localStorage.removeItem("bh_admin_job_draft");
+      setHasDraftLoaded(false);
+      autoGenerateScreeningQuestionsForJob(savedJob);
+      await reloadDatabaseData();
+      setActiveTab("jobs");
+      showFeedback(`Role "${savedJob.title}" published to the database.`);
+    } catch (error) {
+      const msg = adminErrorMessage(error, "Unable to publish this job. Please retry.");
+      showFeedback(msg, "error");
+      throw new Error(msg);
     }
 
     setIsJdEditorOpen(false);
@@ -1576,9 +1696,19 @@ export function AdminDashboard() {
   } | null>(null);
   const [previewEmailModal, setPreviewEmailModal] = useState<SentEmailRecord | null>(null);
 
-  const handleConfirmRejectOrHold = () => {
+  const handleConfirmRejectOrHold = async () => {
     if (!activeReviewApp) return;
     const finalReason = selectedRejectReason + (rejectCustomNote.trim() ? ` — ${rejectCustomNote.trim()}` : "");
+    try {
+      await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(activeReviewApp.id)}/stage`), {
+        method: "POST",
+        json: { stage: rejectActionType, note: finalReason },
+      });
+    } catch (error) {
+      showFeedback(adminErrorMessage(error, "Unable to update this application. Please retry."), "error");
+      return;
+    }
+
     const updated = applications.map((a) => {
       if (a.id === activeReviewApp.id) {
         return {
@@ -1625,8 +1755,18 @@ export function AdminDashboard() {
     setRejectCustomNote("");
   };
 
-  const handleRestoreCandidate = () => {
+  const handleRestoreCandidate = async () => {
     if (!activeReviewApp) return;
+    try {
+      await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(activeReviewApp.id)}/stage`), {
+        method: "POST",
+        json: { stage: "IN_REVIEW", note: "Application restored for review." },
+      });
+    } catch (error) {
+      showFeedback(adminErrorMessage(error, "Unable to restore this application. Please retry."), "error");
+      return;
+    }
+
     const updated = applications.map((a) => {
       if (a.id === activeReviewApp.id) {
         return {
@@ -1926,8 +2066,6 @@ export function AdminDashboard() {
   const [inviteStaffOpen, setInviteStaffOpen] = useState(false);
   const [staffEmail, setStaffEmail] = useState("");
   const [staffRole, setStaffRole] = useState<"ADMIN" | "RECRUITER" | "INTERVIEWER">("RECRUITER");
-  const [staffPassword, setStaffPassword] = useState("");
-  const [editStaffPassword, setEditStaffPassword] = useState("");
 
   // Settings State
   const [brandHex, setBrandHex] = useState(tenant.brandColor || "#094c3c");
@@ -1974,6 +2112,16 @@ export function AdminDashboard() {
   const handleStageAdvance = async (targetStage: string, specificApp?: ApplicationItem) => {
     const app = specificApp || activeReviewApp;
     if (!app) return;
+    try {
+      await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(app.id)}/stage`), {
+        method: "POST",
+        json: { stage: targetStage },
+      });
+    } catch (error) {
+      showFeedback(adminErrorMessage(error, "Unable to advance this application. Please retry."), "error");
+      return;
+    }
+
     const updated = applications.map((a) =>
       a.id === app.id
         ? {
@@ -2177,12 +2325,10 @@ export function AdminDashboard() {
       message: `Are you sure you want to publish the new job opening "${newJobTitle.trim()}" in ${newJobDept.trim() || "Technology"}?`,
       actionType: "create",
       confirmLabel: "Yes, Publish Job",
-      onConfirm: () => {
+      onConfirm: async () => {
         const item: JobItem = {
-          id: `job-${Date.now()}`,
-          externalRef:
-            newJobTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") ||
-            `job-${Date.now()}`,
+          id: "",
+          externalRef: `${newJobTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "job"}-${Date.now()}`,
           title: newJobTitle.trim(),
           department: newJobDept.trim() || "Technology",
           location: newJobLoc.trim() || "Remote",
@@ -2196,23 +2342,32 @@ export function AdminDashboard() {
           status: "OPEN",
           description: newJobDesc.trim(),
           applicantCount: 0,
+          employmentType: "FULL_TIME",
+          requirements: [],
+          questions: [],
         };
 
-        const updated = [item, ...jobs];
-        setJobs(updated);
-        localStorage.setItem("bh_admin_jobs", JSON.stringify(updated));
-        autoGenerateScreeningQuestionsForJob(item);
-
-        setNewJobOpen(false);
-        setNewJobTitle("");
-        setNewJobDept("");
-        setNewJobLoc("");
-        setNewJobExp("");
-        setNewJobKeywords("");
-        setNewJobChannels(["Brutallyhired Portal", "LinkedIn", "Indeed"]);
-        setNewJobWorkplace("HYBRID");
-        setNewJobDesc("");
-        setGenerateError("");
+        try {
+          const created = await api<AdminJobRecord>(tp(tenant.slug, "/admin/jobs"), {
+            method: "POST",
+            json: toAdminJobPayload(item),
+          });
+          const savedJob = mapAdminJob(created);
+          setJobs((current) => [savedJob, ...current]);
+          autoGenerateScreeningQuestionsForJob(savedJob);
+          setNewJobOpen(false);
+          setNewJobTitle("");
+          setNewJobDept("");
+          setNewJobLoc("");
+          setNewJobExp("");
+          setNewJobKeywords("");
+          setNewJobChannels(["Brutallyhired Portal", "LinkedIn", "Indeed"]);
+          setNewJobWorkplace("HYBRID");
+          setNewJobDesc("");
+          setGenerateError("");
+        } catch (error) {
+          showFeedback(adminErrorMessage(error, "Unable to create this job. Please retry."), "error");
+        }
       },
     });
   };
@@ -2241,31 +2396,32 @@ export function AdminDashboard() {
       message: `Are you sure you want to save changes to the job opening "${editJobTitle.trim()}"?`,
       actionType: "update",
       confirmLabel: "Yes, Save Changes",
-      onConfirm: () => {
-        const updated = jobs.map((j) =>
-          j.id === editingJob.id
-            ? {
-              ...j,
-              title: editJobTitle.trim(),
-              department: editJobDept.trim(),
-              location: editJobLoc.trim(),
-              workplaceType: editJobWorkplace,
-              experience: editJobExp.trim() || undefined,
-              compensationRange: editJobCompRange.trim() || undefined,
-              mandatoryCertifications: editJobCerts.trim() || undefined,
-              jdVersion: (j.jdVersion || 1) + 1,
-              status: editJobStatus,
-              description: editJobDesc.trim(),
-            }
-            : j
-        );
-        setJobs(updated);
-        localStorage.setItem("bh_admin_jobs", JSON.stringify(updated));
-        if (viewJobModal?.id === editingJob.id) {
-          setViewJobModal(updated.find((j) => j.id === editingJob.id) || null);
+      onConfirm: async () => {
+        const updated = {
+          ...editingJob,
+          title: editJobTitle.trim(),
+          department: editJobDept.trim(),
+          location: editJobLoc.trim(),
+          workplaceType: editJobWorkplace,
+          experience: editJobExp.trim() || undefined,
+          compensationRange: editJobCompRange.trim() || undefined,
+          mandatoryCertifications: editJobCerts.trim() || undefined,
+          status: editJobStatus,
+          description: editJobDesc.trim(),
+        };
+        try {
+          const saved = await api<AdminJobRecord>(tp(tenant.slug, `/admin/jobs/${encodeURIComponent(editingJob.id)}`), {
+            method: "PUT",
+            json: toAdminJobPayload(updated),
+          });
+          const savedJob = mapAdminJob(saved);
+          setJobs((current) => current.map((job) => job.id === savedJob.id ? savedJob : job));
+          if (viewJobModal?.id === savedJob.id) setViewJobModal(savedJob);
+          setEditingJob(null);
+          showFeedback(`Job opening "${savedJob.title}" updated.`);
+        } catch (error) {
+          showFeedback(adminErrorMessage(error, "Unable to update this job. Please retry."), "error");
         }
-        setEditingJob(null);
-        showFeedback(`Job opening "${editJobTitle.trim()}" updated.`);
       },
     });
   };
@@ -2274,15 +2430,18 @@ export function AdminDashboard() {
     setConfirmDialog({
       open: true,
       title: "Confirm Delete Job Opening",
-      message: `Are you sure you want to permanently delete job opening "${job.title}"? All associated requisitions and applicant references will be removed.`,
+      message: `Permanently delete "${job.title}" and any associated applications from the database?`,
       actionType: "delete",
       confirmLabel: "Yes, Delete Job",
-      onConfirm: () => {
-        const updated = jobs.filter((j) => j.id !== job.id);
-        setJobs(updated);
-        localStorage.setItem("bh_admin_jobs", JSON.stringify(updated));
-        if (viewJobModal?.id === job.id) setViewJobModal(null);
-        showFeedback(`Job opening "${job.title}" deleted.`);
+      onConfirm: async () => {
+        try {
+          await api<void>(tp(tenant.slug, `/admin/jobs/${encodeURIComponent(job.id)}`), { method: "DELETE" });
+          await reloadDatabaseData();
+          if (viewJobModal?.id === job.id) setViewJobModal(null);
+          showFeedback(`Job opening "${job.title}" deleted from the database.`);
+        } catch (error) {
+          showFeedback(adminErrorMessage(error, "Unable to delete this job. Please retry."), "error");
+        }
       },
     });
   };
@@ -2290,44 +2449,47 @@ export function AdminDashboard() {
   // --- CANDIDATE CRUD WITH PERMISSION CONFIRMATION ---
   const handleAddCandidate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!candName.trim() || !candEmail.trim()) return;
-    const targetJob = candJob.trim() || jobs[0]?.title || "Full Stack Developer";
+    if (!candName.trim() || !candEmail.trim()) {
+      showFeedback("Candidate name and email are required.", "error");
+      return;
+    }
+    const targetJob = jobs.find((j) => j.title === candJob) || jobs[0];
+    if (!targetJob) {
+      showFeedback("Please create a job opening first before adding a candidate.", "error");
+      return;
+    }
 
     setConfirmDialog({
       open: true,
       title: "Confirm Add Candidate",
-      message: `Are you sure you want to add candidate "${candName.trim()}" for applied position "${targetJob}"?`,
+      message: `Create candidate "${candName.trim()}" (${candEmail.trim()}) for "${targetJob.title}" in the database?`,
       actionType: "create",
-      confirmLabel: "Yes, Add Candidate",
-      onConfirm: () => {
-        const newApp: ApplicationItem = {
-          id: `app-${Date.now()}`,
-          candidateName: candName.trim(),
-          email: candEmail.trim().toLowerCase(),
-          phone: candPhone.trim() || "+91 9876543210",
-          city: candCity.trim() || "Visakhapatnam",
-          jobTitle: targetJob,
-          stage: candStage,
-          score: candScore,
-          hardScore: Math.round(candScore * 0.9),
-          preferredScore: candScore,
-          experience: candExp,
-          submittedAt: new Date().toISOString(),
-          currentCtc: "S$ 12.0 SGD",
-          expectedCtc: "S$ 18.0 SGD",
-          noticePeriod: "30 Days",
-          locationComfort: "Comfortable with Hybrid",
-          resumeName: `${candName.trim().replace(/\s+/g, "_")}_Resume.pdf`,
-        };
-        const updated = [newApp, ...applications];
-        setApplications(updated);
-        localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-        setAddCandOpen(false);
-        setCandName("");
-        setCandEmail("");
-        setCandPhone("");
-        setCandCity("");
-        showFeedback(`Candidate "${newApp.candidateName}" added successfully.`);
+      confirmLabel: "Yes, Create Candidate",
+      onConfirm: async () => {
+        try {
+          await api(tp(tenant.slug, "/admin/applications"), {
+            method: "POST",
+            json: {
+              name: candName.trim(),
+              email: candEmail.trim().toLowerCase(),
+              phone: candPhone.trim() || undefined,
+              city: candCity.trim() || undefined,
+              jobId: targetJob.id,
+              stage: candStage || "SUBMITTED",
+              experience: candExp || undefined,
+              matchScore: Number.isFinite(candScore) ? Math.max(0, Math.min(100, candScore)) : 75,
+            },
+          });
+          await reloadDatabaseData();
+          setAddCandOpen(false);
+          setCandName("");
+          setCandEmail("");
+          setCandPhone("");
+          setCandCity("");
+          showFeedback(`Candidate "${candName.trim()}" created in the database.`);
+        } catch (error) {
+          showFeedback(adminErrorMessage(error, "Unable to create this candidate. Please retry."), "error");
+        }
       },
     });
   };
@@ -2335,13 +2497,8 @@ export function AdminDashboard() {
   const handleOpenEditCandidate = (app: ApplicationItem) => {
     setEditingCandidate(app);
     setEditCandName(app.candidateName || "");
-    setEditCandEmail(app.email || "");
     setEditCandPhone(app.phone || "");
     setEditCandCity(app.city || "");
-    setEditCandJob(app.jobTitle || "");
-    setEditCandStage(app.stage || "SUBMITTED");
-    setEditCandExp(app.experience || "");
-    setEditCandScore(app.score || 85);
   };
 
   const handleSaveEditCandidate = (e: React.FormEvent) => {
@@ -2354,29 +2511,33 @@ export function AdminDashboard() {
       message: `Are you sure you want to save updates to candidate "${editCandName.trim()}"?`,
       actionType: "update",
       confirmLabel: "Yes, Save Changes",
-      onConfirm: () => {
-        const updated = applications.map((a) =>
-          a.id === editingCandidate.id
+      onConfirm: async () => {
+        try {
+          await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(editingCandidate.id)}/candidate`), {
+            method: "PUT",
+            json: {
+              name: editCandName.trim(),
+              phone: editCandPhone.trim() || undefined,
+              city: editCandCity.trim() || undefined,
+            },
+          });
+          const updated = applications.map((application) => application.id === editingCandidate.id
             ? {
-              ...a,
+              ...application,
               candidateName: editCandName.trim(),
-              email: editCandEmail.trim().toLowerCase(),
-              phone: editCandPhone.trim(),
-              city: editCandCity.trim(),
-              jobTitle: editCandJob.trim(),
-              stage: editCandStage,
-              experience: editCandExp.trim(),
-              score: editCandScore,
+              phone: editCandPhone.trim() || undefined,
+              city: editCandCity.trim() || undefined,
             }
-            : a
-        );
-        setApplications(updated);
-        localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-        if (activeReviewApp?.id === editingCandidate.id) {
-          setActiveReviewApp(updated.find((a) => a.id === editingCandidate.id) || null);
+            : application);
+          setApplications(updated);
+          if (activeReviewApp?.id === editingCandidate.id) {
+            setActiveReviewApp(updated.find((application) => application.id === editingCandidate.id) || null);
+          }
+          setEditingCandidate(null);
+          showFeedback(`Candidate "${editCandName.trim()}" updated in the database.`);
+        } catch (error) {
+          showFeedback(adminErrorMessage(error, "Unable to update this candidate. Please retry."), "error");
         }
-        setEditingCandidate(null);
-        showFeedback(`Candidate "${editCandName.trim()}" updated successfully.`);
       },
     });
   };
@@ -2388,7 +2549,19 @@ export function AdminDashboard() {
       message: `Are you sure you want to permanently delete candidate "${app.candidateName || app.email}"? This application will be completely removed.`,
       actionType: "delete",
       confirmLabel: "Yes, Delete Candidate",
-      onConfirm: () => {
+      onConfirm: async () => {
+        try {
+          if (app.id.startsWith("cand_only_")) {
+            const candidateId = app.id.slice("cand_only_".length);
+            await api<void>(tp(tenant.slug, `/admin/candidates/${encodeURIComponent(candidateId)}`), { method: "DELETE" });
+          } else {
+            await api<void>(tp(tenant.slug, `/admin/applications/${encodeURIComponent(app.id)}`), { method: "DELETE" });
+          }
+        } catch (error) {
+          showFeedback(adminErrorMessage(error, "Unable to delete this candidate. Please retry."), "error");
+          return;
+        }
+
         try {
           // 1. Remove candidate from rejected list if present
           const rawRejected = localStorage.getItem("bh_rejected_applications");
@@ -2433,18 +2606,7 @@ export function AdminDashboard() {
           }
         } catch { }
 
-        // 4. Delete from backend DB if possible
-        try {
-          fetch(`/api/t/${encodeURIComponent(tenant.slug)}/applications/${encodeURIComponent(app.id)}`, {
-            method: "DELETE",
-            headers: { "x-verity-csrf": "1" },
-          }).catch(() => { });
-        } catch { }
-
-        // 5. Update applications list
-        const updated = applications.filter((a) => a.id !== app.id);
-        setApplications(updated);
-        localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+        setApplications((current) => current.filter((candidate) => candidate.id !== app.id));
         window.dispatchEvent(new Event("storage"));
         window.dispatchEvent(new CustomEvent("bh_application_updated", { detail: { action: "DELETED", appId: app.id } }));
         if (activeReviewApp?.id === app.id) {
@@ -2458,50 +2620,39 @@ export function AdminDashboard() {
   // --- TEAM (STAFF) CRUD WITH PERMISSION CONFIRMATION ---
   const handleAddStaff = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!staffName.trim()) {
-      showFeedback("Please enter the team member's full name.", "error");
-      return;
-    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(staffEmail.trim())) {
       showFeedback("Please enter a valid work email address.", "error");
-      return;
-    }
-    if (staffPassword.trim().length < 6) {
-      showFeedback("Password must be at least 6 characters.", "error");
       return;
     }
 
     setConfirmDialog({
       open: true,
       title: "Confirm Add Team Member",
-      message: `Are you sure you want to add "${staffName.trim()}" (${staffRole}) to the hiring team?`,
+      message: `Send a hiring-team invitation to ${staffEmail.trim()} with the ${staffRole} role?`,
       actionType: "create",
-      confirmLabel: "Yes, Add Member",
-      onConfirm: () => {
-        const newMember: StaffItem = {
-          id: `st-${Date.now()}`,
-          name: staffName.trim(),
-          email: staffEmail.trim().toLowerCase(),
-          role: staffRole,
-          title: staffTitle.trim() || (staffRole === "ADMIN" ? "Administrator" : staffRole === "RECRUITER" ? "Talent Partner" : "Technical Interviewer"),
-        };
-        const updated = [...staff, newMember];
-        setStaff(updated);
-        localStorage.setItem("bh_admin_staff", JSON.stringify(updated));
-        if (staffPassword.trim()) {
-          try {
-            const rawPwds = localStorage.getItem("bh_admin_passwords");
-            const pwdsMap = rawPwds ? JSON.parse(rawPwds) : {};
-            pwdsMap[newMember.email] = staffPassword.trim();
-            localStorage.setItem("bh_admin_passwords", JSON.stringify(pwdsMap));
-          } catch {}
+      confirmLabel: "Send Invitation",
+      onConfirm: async () => {
+        try {
+          await api(tp(tenant.slug, "/admin/staff"), {
+            method: "POST",
+            json: {
+              email: staffEmail.trim().toLowerCase(),
+              role: staffRole,
+              title: staffTitle.trim() || undefined,
+              displayName: staffName.trim() || undefined,
+              password: staffPassword || undefined,
+            },
+          });
+          await reloadDatabaseData();
+          setInviteStaffOpen(false);
+          setStaffName("");
+          setStaffEmail("");
+          setStaffTitle("");
+          setStaffPassword("");
+          showFeedback(`Team member "${staffEmail.trim().toLowerCase()}" added to the database.`);
+        } catch (error) {
+          showFeedback(adminErrorMessage(error, "Unable to invite this team member. Please retry."), "error");
         }
-        setInviteStaffOpen(false);
-        setStaffName("");
-        setStaffEmail("");
-        setStaffTitle("");
-        setStaffPassword("");
-        showFeedback(`Team member "${newMember.name}" added successfully.`);
       },
     });
   };
@@ -2509,53 +2660,69 @@ export function AdminDashboard() {
   const handleOpenEditStaff = (member: StaffItem) => {
     setEditingStaff(member);
     setEditStaffName(member.name);
-    setEditStaffEmail(member.email);
     setEditStaffRole(member.role);
     setEditStaffTitle(member.title);
+    setEditStaffPassword("");
   };
 
   const handleSaveEditStaff = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingStaff || !editStaffName.trim() || !editStaffEmail.trim()) return;
+    if (!editingStaff) return;
 
     setConfirmDialog({
       open: true,
       title: "Confirm Update Team Member",
-      message: `Are you sure you want to save changes to team member "${editStaffName.trim()}"?`,
+      message: `Update details${editStaffPassword ? " and password" : ""} for ${editingStaff.email}?`,
       actionType: "update",
       confirmLabel: "Yes, Save Changes",
-      onConfirm: () => {
-        const updated = staff.map((s) =>
-          s.id === editingStaff.id
-            ? {
-              ...s,
-              name: editStaffName.trim(),
-              email: editStaffEmail.trim().toLowerCase(),
+      onConfirm: async () => {
+        try {
+          await api(tp(tenant.slug, `/admin/staff/${encodeURIComponent(editingStaff.id)}`), {
+            method: "PUT",
+            json: {
               role: editStaffRole,
-              title: editStaffTitle.trim(),
-            }
-            : s
-        );
-        setStaff(updated);
-        localStorage.setItem("bh_admin_staff", JSON.stringify(updated));
-        if (editStaffPassword.trim()) {
-          try {
-            const rawPwds = localStorage.getItem("bh_admin_passwords");
-            const pwdsMap = rawPwds ? JSON.parse(rawPwds) : {};
-            pwdsMap[editStaffEmail.trim().toLowerCase()] = editStaffPassword.trim();
-            localStorage.setItem("bh_admin_passwords", JSON.stringify(pwdsMap));
-          } catch {}
+              title: editStaffTitle.trim() || undefined,
+              displayName: editStaffName.trim() || undefined,
+              password: editStaffPassword || undefined,
+            },
+          });
+          await reloadDatabaseData();
+          setEditingStaff(null);
+          setEditStaffPassword("");
+          showFeedback(`Team member "${editStaffName.trim() || editingStaff.name}" updated.`);
+        } catch (error) {
+          showFeedback(adminErrorMessage(error, "Unable to update this team member. Please retry."), "error");
         }
-        setEditingStaff(null);
-        setEditStaffPassword("");
-        showFeedback(`Team member "${editStaffName.trim()}" updated.`);
       },
     });
   };
 
-  const [currentPasswordInput, setCurrentPasswordInput] = useState("");
-  const [newPasswordInput, setNewPasswordInput] = useState("");
-  const [confirmPasswordInput, setConfirmPasswordInput] = useState("");
+  const handleSaveMyProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (profilePassword && profilePassword !== profileConfirmPassword) {
+      showFeedback("New password and confirmation do not match.", "error");
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      await api(tp(tenant.slug, "/admin/profile"), {
+        method: "PUT",
+        json: {
+          displayName: profileName.trim() || undefined,
+          title: profileTitle.trim() || undefined,
+          password: profilePassword || undefined,
+        },
+      });
+      await Promise.all([me.refetch(), reloadDatabaseData()]);
+      setProfilePassword("");
+      setProfileConfirmPassword("");
+      showFeedback("Profile updated successfully in the database.");
+    } catch (error) {
+      showFeedback(adminErrorMessage(error, "Unable to update profile. Please retry."), "error");
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   const closeAllSubPages = useCallback(() => {
     setViewingResumeApp(null);
@@ -2635,49 +2802,7 @@ export function AdminDashboard() {
     activeReviewApp,
   ]);
 
-  const handleChangeOwnPassword = (e: React.FormEvent) => {
-    e.preventDefault();
-    const emailKey = loggedInAdmin.email.trim().toLowerCase();
-    const defaultPwd = (
-      import.meta.env.VITE_ADMIN_PASSWORD ||
-      import.meta.env.ADMIN_PASSWORD ||
-      "Admin@123456"
-    ).trim();
-
-    let pwdsMap: Record<string, string> = {};
-    try {
-      const raw = localStorage.getItem("bh_admin_passwords");
-      if (raw) pwdsMap = JSON.parse(raw) || {};
-    } catch {}
-
-    const activePwd = typeof pwdsMap[emailKey] === "string" ? pwdsMap[emailKey] : defaultPwd;
-
-    if (!currentPasswordInput || currentPasswordInput !== activePwd) {
-      showFeedback("Current password is incorrect.", "error");
-      return;
-    }
-    if (newPasswordInput.length < 6) {
-      showFeedback("New password must be at least 6 characters long.", "error");
-      return;
-    }
-    if (newPasswordInput !== confirmPasswordInput) {
-      showFeedback("New password and confirmation do not match.", "error");
-      return;
-    }
-
-    pwdsMap[emailKey] = newPasswordInput;
-    localStorage.setItem("bh_admin_passwords", JSON.stringify(pwdsMap));
-    setCurrentPasswordInput("");
-    setNewPasswordInput("");
-    setConfirmPasswordInput("");
-    showFeedback("Password updated successfully. Use your new password next time you sign in.");
-  };
-
   const requestDeleteStaff = (member: StaffItem) => {
-    if (loggedInAdmin.role !== "ADMIN") {
-      showFeedback("Only an Admin can remove team members.", "error");
-      return;
-    }
     if (member.email.trim().toLowerCase() === loggedInAdmin.email.trim().toLowerCase()) {
       showFeedback("You cannot remove your own account.", "error");
       return;
@@ -2688,11 +2813,14 @@ export function AdminDashboard() {
       message: `Are you sure you want to remove team member "${member.name}" (${member.role}) from the hiring team?`,
       actionType: "delete",
       confirmLabel: "Yes, Remove Member",
-      onConfirm: () => {
-        const updated = staff.filter((s) => s.id !== member.id);
-        setStaff(updated);
-        localStorage.setItem("bh_admin_staff", JSON.stringify(updated));
-        showFeedback(`Team member "${member.name}" removed.`);
+      onConfirm: async () => {
+        try {
+          await api<void>(tp(tenant.slug, `/admin/staff/${encodeURIComponent(member.id)}`), { method: "DELETE" });
+          setStaff((current) => current.filter((staffMember) => staffMember.id !== member.id));
+          showFeedback(`Team member "${member.name}" removed from the hiring team.`);
+        } catch (error) {
+          showFeedback(adminErrorMessage(error, "Unable to remove this team member. Please retry."), "error");
+        }
       },
     });
   };
@@ -2704,41 +2832,30 @@ export function AdminDashboard() {
     setTimeout(() => setSettingsSaved(false), 3000);
   };
 
-  if (!isAuthenticated) {
-    return <AdminLoginPage onLoginSuccess={() => setIsAuthenticated(true)} />;
+  if (me.isPending) return <PageLoader />;
+  if (me.isError) return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
+  if (!me.data) return <AdminLoginPage />;
+  if (!staffMembership) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-canvas px-4">
+        <section className="max-w-md space-y-4 rounded-2xl border border-line bg-white p-8 text-center shadow-sm" role="alert">
+          <h1 className="text-xl font-bold text-ink">Admin access required</h1>
+          <p className="text-sm leading-relaxed text-ink-muted">
+            {me.data.email} is not a member of {tenant.name}'s hiring team. Ask a tenant administrator to invite this account.
+          </p>
+          <Button type="button" onClick={handleSignOut} disabled={logout.isPending}>
+            {logout.isPending ? "Signing out..." : "Sign out"}
+          </Button>
+        </section>
+      </main>
+    );
   }
-
-  if (isJdEditorOpen) {
-  return (
-      <JobDescriptionEditor
-        jobTitle={newJobTitle}
-        department={newJobDept || "Technology"}
-        location={newJobLoc || "Flexible / Remote"}
-        experience={newJobExp}
-        workplaceType={newJobWorkplace}
-        keywords={newJobKeywords}
-        publishedChannels={newJobChannels}
-        initialHtml={
-          newJobDescHtml ||
-          (newJobDesc.startsWith("<")
-            ? newJobDesc
-            : generateJobDescriptionHtml({
-              title: newJobTitle,
-              department: newJobDept,
-              location: newJobLoc,
-              experience: newJobExp,
-              keywords: newJobKeywords,
-              workplaceType: newJobWorkplace,
-            }))
-        }
-        onSaveDraft={handleSaveDraftJd}
-        onPublish={handlePublishJd}
-        onRegenerate={handleRegenerateJd}
-        onBack={() => {
-          setIsJdEditorOpen(false);
-          setNewJobOpen(true);
-        }}
-      />
+  if (databaseLoading) return <PageLoader />;
+  if (databaseError) {
+    return (
+      <main className="page py-12">
+        <ErrorState error={databaseError} onRetry={() => void reloadDatabaseData()} />
+      </main>
     );
   }
 
@@ -2802,7 +2919,7 @@ export function AdminDashboard() {
               { id: "offers", label: "Offers", icon: <File size={17} />, badge: 0 },
               { id: "onboarding", label: "Onboarding", icon: <Check size={17} />, badge: 0 },
               { id: "staff", label: "Team", icon: <Users size={17} />, badge: staff.length },
-              { id: "settings", label: "My Account", icon: <User size={17} />, badge: 0 },
+              { id: "settings", label: "My Profile", icon: <User size={17} />, badge: 0 },
             ].map((tab) => {
               const isActive = activeTab === tab.id;
               return (
@@ -2964,7 +3081,7 @@ export function AdminDashboard() {
               { id: "offers", label: "Offers" },
               { id: "onboarding", label: "Onboarding" },
               { id: "staff", label: `Team (${staff.length})` },
-              { id: "settings", label: "My Account" },
+              { id: "settings", label: "My Profile" },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -3011,7 +3128,37 @@ export function AdminDashboard() {
             key="admin-tab-shell"
             className="rise space-y-4"
           >
-            {(newJobOpen ? (
+            {(isJdEditorOpen ? (
+              <JobDescriptionEditor
+                jobTitle={newJobTitle}
+                department={newJobDept || "Technology"}
+                location={newJobLoc || "Flexible / Remote"}
+                experience={newJobExp}
+                workplaceType={newJobWorkplace}
+                keywords={newJobKeywords}
+                publishedChannels={newJobChannels}
+                initialHtml={
+                  newJobDescHtml ||
+                  (newJobDesc.startsWith("<")
+                    ? newJobDesc
+                    : generateJobDescriptionHtml({
+                      title: newJobTitle,
+                      department: newJobDept,
+                      location: newJobLoc,
+                      experience: newJobExp,
+                      keywords: newJobKeywords,
+                      workplaceType: newJobWorkplace,
+                    }))
+                }
+                onSaveDraft={handleSaveDraftJd}
+                onPublish={handlePublishJd}
+                onRegenerate={handleRegenerateJd}
+                onBack={() => {
+                  setIsJdEditorOpen(false);
+                  setNewJobOpen(true);
+                }}
+              />
+            ) : newJobOpen ? (
           <div className="space-y-6">
             {/* Full-page Create Job Header + 2-Step Indicator (matching Image 2) */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -5240,15 +5387,18 @@ export function AdminDashboard() {
                 <h1 className="text-2xl font-bold tracking-tight text-ink">Team & Hiring Staff</h1>
                 <p className="text-sm text-ink-muted">Manage recruiters, hiring managers, and interviewers.</p>
               </div>
-              <Button icon={<Plus size={18} />} onClick={() => setInviteStaffOpen(true)}>
-                Invite Member
-              </Button>
+              {loggedInAdmin.role === "ADMIN" && (
+                <Button icon={<Plus size={18} />} onClick={() => setInviteStaffOpen(true)}>
+                  Invite Member
+                </Button>
+              )}
             </div>
 
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 stagger">
               {staff.map((s) => {
                 const isSelf = s.email.trim().toLowerCase() === loggedInAdmin.email.trim().toLowerCase();
-                const canDelete = loggedInAdmin.role === "ADMIN" && !isSelf;
+                const canManageTeam = loggedInAdmin.role === "ADMIN";
+                const canDelete = !isSelf;
 
   return (
                   <Card key={s.id} className="card-hover rise flex flex-col justify-between gap-4 p-5">
@@ -5279,15 +5429,17 @@ export function AdminDashboard() {
                         Active
                       </span>
                       <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditStaff(s)}
-                          aria-label={`Edit ${s.name}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas hover:bg-line border border-line text-ink-2 transition-colors"
-                          title="Edit"
-                        >
-                          <Pencil size={15} />
-                        </button>
+                        {canManageTeam && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditStaff(s)}
+                            aria-label={`Edit ${s.name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas hover:bg-line border border-line text-ink-2 transition-colors"
+                            title="Edit"
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
                         {canDelete && (
                           <button
                             type="button"
@@ -5308,85 +5460,108 @@ export function AdminDashboard() {
           </div>
         )}
 
-        {/* TAB 6: MY ACCOUNT (LOGGED-IN USER DETAILS & PASSWORD CHANGE) */}
+        {/* TAB 6: MY PROFILE */}
         {(activeTab === "settings" || visitedTabs.has("settings")) && (
-          <div className={activeTab === "settings" ? "space-y-6 max-w-3xl" : "hidden"}>
+          <div className={activeTab === "settings" ? "w-full space-y-6" : "hidden"}>
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-ink">My Account</h1>
-              <p className="text-sm text-ink-muted">
-                View your logged-in profile details and update your password. Email addresses are managed by your organization and cannot be changed here.
-              </p>
+              <h1 className="text-2xl font-bold tracking-tight text-ink">My Profile</h1>
+              <p className="text-sm text-ink-muted">Manage your profile details and login password.</p>
             </div>
 
-            <Card className="space-y-4">
-              <div className="flex items-center gap-3 pb-3 border-b border-line">
-                <Avatar name={loggedInAdmin.name} size={44} />
-                <div>
-                  <h2 className="text-base font-bold text-ink">{loggedInAdmin.name}</h2>
-                  <p className="text-xs text-ink-muted">{loggedInAdmin.email} • {loggedInAdmin.role}</p>
+            <form onSubmit={handleSaveMyProfile} className="space-y-6">
+              <Card className="space-y-4">
+                <div className="flex items-center gap-3 pb-3 border-b border-line">
+                  <Avatar name={profileName || loggedInAdmin.name} size={44} />
+                  <div>
+                    <h2 className="text-base font-bold text-ink">{profileName || loggedInAdmin.name}</h2>
+                    <p className="text-xs text-ink-muted">{loggedInAdmin.email} • {loggedInAdmin.role}</p>
+                  </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Full Name">
-                  <Input value={loggedInAdmin.name} readOnly className="bg-canvas/50 cursor-not-allowed" />
-                </Field>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field label="Full Name">
+                    <Input
+                      value={profileName}
+                      onChange={(e) => setProfileName(e.target.value)}
+                      placeholder="Enter your full name"
+                    />
+                  </Field>
 
-                <Field label="Email Address (Locked)" hint="Email cannot be changed">
-                  <Input value={loggedInAdmin.email} readOnly className="bg-canvas/50 cursor-not-allowed text-ink-muted" />
-                </Field>
+                  <Field label="Email Address (Locked)" hint="Email cannot be changed">
+                    <Input value={loggedInAdmin.email} readOnly className="bg-canvas/50 cursor-not-allowed text-ink-muted" />
+                  </Field>
 
-                <Field label="Role">
-                  <Input value={loggedInAdmin.role} readOnly className="bg-canvas/50 cursor-not-allowed" />
-                </Field>
+                  <Field label="Title / Designation">
+                    <Input
+                      value={profileTitle}
+                      onChange={(e) => setProfileTitle(e.target.value)}
+                      placeholder="e.g. HR Administrator"
+                    />
+                  </Field>
 
-                <Field label="Organization">
-                  <Input value={tenant.name} readOnly className="bg-canvas/50 cursor-not-allowed" />
-                </Field>
-              </div>
-            </Card>
+                  <Field label="Role">
+                    <Input value={loggedInAdmin.role} readOnly className="bg-canvas/50 cursor-not-allowed" />
+                  </Field>
 
-            <form onSubmit={handleChangeOwnPassword} className="space-y-6">
+                  <Field label="Organization">
+                    <Input value={tenant.name} readOnly className="bg-canvas/50 cursor-not-allowed" />
+                  </Field>
+                </div>
+              </Card>
+
               <Card className="space-y-4">
                 <div className="flex items-center gap-2">
                   <Lock size={16} className="text-brand" />
-                  <SectionTitle>Change Password</SectionTitle>
+                  <SectionTitle>Account security & Password</SectionTitle>
                 </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <Field label="Current Password">
-                    <Input
-                      type="password"
-                      value={currentPasswordInput}
-                      onChange={(e) => setCurrentPasswordInput(e.target.value)}
-                      placeholder="Enter current password"
-                      required
-                    />
-                  </Field>
-
+                <p className="text-sm text-ink-muted">
+                  Update your Admin Sign In password (leave blank to keep your current password).
+                </p>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field label="New Password">
-                    <Input
-                      type="password"
-                      value={newPasswordInput}
-                      onChange={(e) => setNewPasswordInput(e.target.value)}
-                      placeholder="Min 6 characters"
-                      required
-                    />
+                    <div className="relative">
+                      <Input
+                        type={showProfilePassword ? "text" : "password"}
+                        value={profilePassword}
+                        onChange={(e) => setProfilePassword(e.target.value)}
+                        placeholder="Enter new password"
+                        className="pr-16"
+                      />
+                      <button
+                        type="button"
+                        className="absolute inset-y-0 right-3 text-xs font-semibold text-ink-muted hover:text-brand"
+                        onClick={() => setShowProfilePassword((v) => !v)}
+                      >
+                        {showProfilePassword ? "Hide" : "Show"}
+                      </button>
+                    </div>
                   </Field>
-
                   <Field label="Confirm New Password">
-                    <Input
-                      type="password"
-                      value={confirmPasswordInput}
-                      onChange={(e) => setConfirmPasswordInput(e.target.value)}
-                      placeholder="Re-enter new password"
-                      required
-                    />
+                    <div className="relative">
+                      <Input
+                        type={showProfileConfirmPassword ? "text" : "password"}
+                        value={profileConfirmPassword}
+                        onChange={(e) => setProfileConfirmPassword(e.target.value)}
+                        placeholder="Re-enter new password"
+                        className="pr-16"
+                      />
+                      <button
+                        type="button"
+                        className="absolute inset-y-0 right-3 text-xs font-semibold text-ink-muted hover:text-brand"
+                        onClick={() => setShowProfileConfirmPassword((v) => !v)}
+                      >
+                        {showProfileConfirmPassword ? "Hide" : "Show"}
+                      </button>
+                    </div>
                   </Field>
                 </div>
-
-                <div className="flex items-center gap-3 pt-1">
-                  <Button type="submit">Update Password</Button>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
+                  <Button type="button" variant="ghost" onClick={handleSignOut} disabled={logout.isPending}>
+                    {logout.isPending ? "Signing out..." : "Sign out"}
+                  </Button>
+                  <Button type="submit" loading={profileSaving}>
+                    Save Profile Changes
+                  </Button>
                 </div>
               </Card>
             </form>
@@ -5492,7 +5667,7 @@ export function AdminDashboard() {
               <div className="min-w-0 pr-3">
                 <span className="font-semibold text-ink block">Public Candidate Apply URL:</span>
                 <span className="text-ink-muted truncate block font-mono text-[11px]">
-                  /{tenant.slug}/apply/{viewJobModal.externalRef}
+                  /apply/{viewJobModal.externalRef}
                 </span>
               </div>
             </div>
@@ -5701,26 +5876,27 @@ export function AdminDashboard() {
         open={inviteStaffOpen}
         onClose={() => setInviteStaffOpen(false)}
         title="Add Team Member"
-        subtitle="Add a new recruiter, administrator, or technical interviewer to the hiring team"
+        subtitle="Invite a team member to sign in using the organization's secure authentication"
       >
         <form onSubmit={handleAddStaff} className="space-y-4">
-          <Field label="Full Name">
-            <Input
-              placeholder="e.g. Priya Sharma"
-              value={staffName}
-              onChange={(e) => setStaffName(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Email Address">
-            <Input
-              type="email"
-              placeholder="priya.recruiter@company.com"
-              value={staffEmail}
-              onChange={(e) => setStaffEmail(e.target.value)}
-              required
-            />
-          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Full Name">
+              <Input
+                placeholder="e.g. Priya Sharma"
+                value={staffName}
+                onChange={(e) => setStaffName(e.target.value)}
+              />
+            </Field>
+            <Field label="Email Address">
+              <Input
+                type="email"
+                placeholder="priya.recruiter@company.com"
+                value={staffEmail}
+                onChange={(e) => setStaffEmail(e.target.value)}
+                required
+              />
+            </Field>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Role">
               <Select value={staffRole} onChange={(e) => setStaffRole(e.target.value as any)}>
@@ -5737,15 +5913,23 @@ export function AdminDashboard() {
               />
             </Field>
           </div>
-          <Field label="Login Password" hint="Min 6 characters so this member can sign in">
-            <Input
-              type="password"
-              placeholder="Create account password"
-              value={staffPassword}
-              onChange={(e) => setStaffPassword(e.target.value)}
-              minLength={6}
-              required
-            />
+          <Field label="Password (Optional)" hint="Leave blank to let them set a password on their first login">
+            <div className="relative">
+              <Input
+                type={showStaffPassword ? "text" : "password"}
+                placeholder="Set an initial password"
+                value={staffPassword}
+                onChange={(e) => setStaffPassword(e.target.value)}
+                className="pr-16"
+              />
+              <button
+                type="button"
+                className="absolute inset-y-0 right-3 text-xs font-semibold text-ink-muted hover:text-brand"
+                onClick={() => setShowStaffPassword((v) => !v)}
+              >
+                {showStaffPassword ? "Hide" : "Show"}
+              </button>
+            </div>
           </Field>
           <div className="flex justify-end gap-2 border-t border-line pt-3">
             <Button variant="ghost" type="button" onClick={() => setInviteStaffOpen(false)}>
@@ -5769,16 +5953,11 @@ export function AdminDashboard() {
               <Input
                 value={editStaffName}
                 onChange={(e) => setEditStaffName(e.target.value)}
-                required
+                placeholder="Enter full name"
               />
             </Field>
             <Field label="Email Address">
-              <Input
-                type="email"
-                value={editStaffEmail}
-                onChange={(e) => setEditStaffEmail(e.target.value)}
-                required
-              />
+              <Input type="email" value={editingStaff.email} readOnly />
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Role">
@@ -5792,18 +5971,27 @@ export function AdminDashboard() {
                 <Input
                   value={editStaffTitle}
                   onChange={(e) => setEditStaffTitle(e.target.value)}
-                  required
+                  placeholder="e.g. HR Administrator"
                 />
               </Field>
             </div>
-            <Field label="Reset Password (Optional)" hint="Leave blank to keep existing password">
-              <Input
-                type="password"
-                placeholder="Enter new password (min 6 chars)"
-                value={editStaffPassword}
-                onChange={(e) => setEditStaffPassword(e.target.value)}
-                minLength={6}
-              />
+            <Field label="New Password (Optional)" hint="Leave blank to keep their current password">
+              <div className="relative">
+                <Input
+                  type={showEditStaffPassword ? "text" : "password"}
+                  value={editStaffPassword}
+                  onChange={(e) => setEditStaffPassword(e.target.value)}
+                  placeholder="Enter new password"
+                  className="pr-16"
+                />
+                <button
+                  type="button"
+                  className="absolute inset-y-0 right-3 text-xs font-semibold text-ink-muted hover:text-brand"
+                  onClick={() => setShowEditStaffPassword((v) => !v)}
+                >
+                  {showEditStaffPassword ? "Hide" : "Show"}
+                </button>
+              </div>
             </Field>
             <div className="flex justify-end gap-2 border-t border-line pt-3">
               <Button variant="ghost" type="button" onClick={() => setEditingStaff(null)}>
@@ -5930,12 +6118,7 @@ export function AdminDashboard() {
                 />
               </Field>
               <Field label="Email Address">
-                <Input
-                  type="email"
-                  value={editCandEmail}
-                  onChange={(e) => setEditCandEmail(e.target.value)}
-                  required
-                />
+                <Input type="email" value={editingCandidate.email} readOnly />
               </Field>
             </div>
 
@@ -5956,42 +6139,19 @@ export function AdminDashboard() {
 
             <div className="grid grid-cols-2 gap-3">
               <Field label="Applied Job Title">
-                <Input
-                  value={editCandJob}
-                  onChange={(e) => setEditCandJob(e.target.value)}
-                  required
-                />
+                <Input value={editingCandidate.jobTitle} readOnly />
               </Field>
               <Field label="Current Pipeline Stage">
-                <Select value={editCandStage} onChange={(e) => setEditCandStage(e.target.value)}>
-                  <option value="SUBMITTED">Submitted</option>
-                  <option value="IN_REVIEW">In Review</option>
-                  <option value="SHORTLISTED">Shortlisted</option>
-                  <option value="ASSESSMENT">Screening Test / Assessment</option>
-                  <option value="INTERVIEW">Interview Schedule</option>
-                  <option value="OFFER">Offer</option>
-                  <option value="HIRED">Onboarding / Hired</option>
-                  <option value="ON_HOLD">On Hold</option>
-                  <option value="REJECTED">Rejected</option>
-                </Select>
+                <Input value={editingCandidate.stage} readOnly />
               </Field>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <Field label="Total Experience">
-                <Input
-                  value={editCandExp}
-                  onChange={(e) => setEditCandExp(e.target.value)}
-                />
+                <Input value={editingCandidate.experience || "Not provided"} readOnly />
               </Field>
               <Field label="Match Score (0-100)">
-                <Input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={editCandScore}
-                  onChange={(e) => setEditCandScore(Number(e.target.value) || 0)}
-                />
+                <Input value={editingCandidate.score} readOnly />
               </Field>
             </div>
 

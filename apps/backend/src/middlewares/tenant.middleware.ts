@@ -16,17 +16,19 @@ export async function loadTenant(req: Request, _res: Response, next: NextFunctio
   }
 }
 
-/** Staff of the current tenant, optionally limited to some roles. */
+/** Active internal team member (Admin, Recruiter, or Interviewer) of the current tenant. */
 export const requireStaff =
   (...roles: StaffRole[]) =>
   async (req: Request, _res: Response, next: NextFunction) => {
     try {
       if (!req.user) throw new HttpError(401, "unauthenticated");
       const tenant = tenantOf(req);
-      const staff = await prisma.staffMembership.findUnique({
+      const staff = await prisma.admin.findUnique({
         where: { userId_tenantId: { userId: req.user.id, tenantId: tenant.id } },
       });
-      if (!staff || (roles.length > 0 && !roles.includes(staff.role))) throw new HttpError(403, "forbidden");
+      if (!staff || !staff.isActive || (roles.length > 0 && !roles.includes(staff.role))) {
+        throw new HttpError(403, "forbidden");
+      }
       req.staff = staff;
       next();
     } catch (e) {
@@ -34,5 +36,7 @@ export const requireStaff =
     }
   };
 
+/** Strictly enforced ONLY for creating and editing internal team members. */
 export const adminOnly = requireStaff("ADMIN");
-export const recruiterOnly = requireStaff("ADMIN", "RECRUITER");
+/** All active team members (Admin, Recruiter, Interviewer) have equal operational access. */
+export const recruiterOnly = requireStaff();

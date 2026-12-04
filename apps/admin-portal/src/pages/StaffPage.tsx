@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { useAdminStaff } from "@/api/adminApi";
+import { useAdminStaff, useInviteStaff } from "@/api/adminApi";
 import { useTenant } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { Card, Pill, SectionTitle } from "@/components/ui/Card";
-import { Modal, PageLoader } from "@/components/ui/feedback";
+import { ErrorState, Modal, PageLoader } from "@/components/ui/feedback";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Mail, Plus, Shield, Users } from "@/components/ui/icons";
 import { Avatar } from "@/components/ui/misc";
@@ -11,9 +11,14 @@ import { formatDate } from "@/lib/format";
 
 export function StaffPage() {
   const { tenant } = useTenant();
-  const { data, isLoading } = useAdminStaff(tenant.slug);
+  const { data, isLoading, isError, error, refetch } = useAdminStaff(tenant.slug);
+  const inviteStaff = useInviteStaff(tenant.slug);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    email: string;
+    role: "ADMIN" | "RECRUITER" | "INTERVIEWER";
+    title: string;
+  }>({
     email: "",
     role: "RECRUITER",
     title: "",
@@ -22,6 +27,7 @@ export function StaffPage() {
   if (isLoading) {
     return <PageLoader text="Loading team members..." />;
   }
+  if (isError) return <ErrorState error={error} onRetry={() => void refetch()} />;
 
   const staff = data?.items || [];
 
@@ -100,10 +106,16 @@ export function StaffPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            setInviteOpen(false);
+            inviteStaff.mutate(formData, {
+              onSuccess: () => {
+                setInviteOpen(false);
+                setFormData({ email: "", role: "RECRUITER", title: "" });
+              },
+            });
           }}
           className="space-y-4"
         >
+          {inviteStaff.isError && <ErrorState error={inviteStaff.error} />}
           <Field label="Work Email Address" htmlFor="staff-email">
             <Input
               id="staff-email"
@@ -119,7 +131,7 @@ export function StaffPage() {
             <Select
               id="staff-role"
               value={formData.role}
-              onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, role: e.target.value as typeof formData.role })}
             >
               <option value="ADMIN">Admin (Full tenant control & settings)</option>
               <option value="RECRUITER">Recruiter (Post jobs, advance stages, make offers)</option>
@@ -140,7 +152,7 @@ export function StaffPage() {
             <Button variant="ghost" onClick={() => setInviteOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit">Send Invitation</Button>
+            <Button type="submit" loading={inviteStaff.isPending}>Send Invitation</Button>
           </div>
         </form>
       </Modal>

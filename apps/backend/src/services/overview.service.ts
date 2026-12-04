@@ -26,7 +26,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
     where: { id: applicationId },
     include: {
       job: true,
-      recruiter: { include: { staff: true } },
+      recruiter: { include: { admins: true } },
       events: { orderBy: { createdAt: "desc" } },
       assessmentInvites: { include: { template: true, attempt: true }, orderBy: { createdAt: "asc" } },
       interviewRounds: { orderBy: { sequence: "asc" } },

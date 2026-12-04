@@ -21,7 +21,7 @@ export const getOffer = ah(async (req, res) => {
   const offer = await visibleOffer(app.id);
   const [letter, recruiter] = await Promise.all([
     offer.letterFileId ? prisma.fileObject.findUnique({ where: { id: offer.letterFileId } }) : null,
-    app.recruiterUserId ? prisma.user.findUnique({ where: { id: app.recruiterUserId }, include: { staff: true } }) : null,
+    app.recruiterUserId ? prisma.user.findUnique({ where: { id: app.recruiterUserId }, include: { admins: true } }) : null,
   ]);
   res.json(offerDto(offer, letter, recruiterDto(recruiter, app.tenantId)));
 });
@@ -63,7 +63,7 @@ export const declineOffer = ah(async (req, res) => {
     data: { status: "DECLINED", respondedAt: new Date(), declineReason: reason ?? null },
   });
   await publishMilestone({ applicationId: app.id, type: "offer_declined" });
-  const profile = await prisma.candidateProfile.findUnique({ where: { userId_tenantId: { userId: app.userId, tenantId: app.tenantId } } });
+  const profile = await prisma.candidate.findUnique({ where: { userId_tenantId: { userId: app.userId, tenantId: app.tenantId } } });
   await emailRecruiters(app.id, "staff_offer_declined", {
     candidateName: profile ? `${profile.firstName} ${profile.lastName}` : userOf(req).email,
     reason: reason ?? "—",

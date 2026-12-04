@@ -8,7 +8,7 @@ import type {
   JoiningDetails,
   Offer,
   OnboardingTask,
-  StaffMembership,
+  Admin,
   User,
 } from "@verity/db";
 import type { FileMeta, InterviewRoundDto, JobPublic, JoiningDetailsDto, OfferDto, OnboardingDto } from "@verity/shared";
@@ -77,8 +77,8 @@ export const joiningDto = (j: JoiningDetails | null | undefined): JoiningDetails
       }
     : null;
 
-export const recruiterDto = (u: (User & { staff: StaffMembership[] }) | null, tenantId: string) =>
-  u ? { name: u.displayName, title: u.staff.find((s) => s.tenantId === tenantId)?.title ?? null, email: u.email } : null;
+export const recruiterDto = (u: (User & { admins: Admin[] }) | null, tenantId: string) =>
+  u ? { name: u.displayName, title: u.admins.find((s) => s.tenantId === tenantId)?.title ?? null, email: u.email } : null;
 
 export const offerDto = (o: Offer, letter: FileObject | null, recruiter: OfferDto["recruiter"]): OfferDto => ({
   id: o.id,

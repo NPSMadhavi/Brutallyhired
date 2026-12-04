@@ -18,7 +18,7 @@ export const downloadFile = ah(async (req, res) => {
     );
   }
   if (!allowed) {
-    allowed = Boolean(await prisma.staffMembership.findFirst({ where: { userId: user.id, tenantId: file.tenantId } }));
+    allowed = Boolean(await prisma.admin.findFirst({ where: { userId: user.id, tenantId: file.tenantId, isActive: true } }));
   }
   if (!allowed) throw forbidden();
   res.setHeader("content-type", file.mimeType);

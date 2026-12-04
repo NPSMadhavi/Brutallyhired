@@ -3,7 +3,7 @@ import { useAdminJobs, useCreateJob } from "@/api/adminApi";
 import { useTenant } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { Card, Pill, SectionTitle } from "@/components/ui/Card";
-import { Modal, PageLoader } from "@/components/ui/feedback";
+import { ErrorState, Modal, PageLoader } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Briefcase, ExternalLink, Eye, Plus, Sparkle, Users } from "@/components/ui/icons";
 import { formatDate } from "@/lib/format";
@@ -11,7 +11,7 @@ import { generateJobDescription } from "@/lib/jobGenerator";
 
 export function JobsPage() {
   const { tenant } = useTenant();
-  const { data, isLoading } = useAdminJobs(tenant.slug);
+  const { data, isLoading, isError, error, refetch } = useAdminJobs(tenant.slug);
   const createJobMutation = useCreateJob(tenant.slug);
 
   const [viewJob, setViewJob] = useState<any>(null);
@@ -28,6 +28,7 @@ export function JobsPage() {
   if (isLoading) {
     return <PageLoader text="Loading job listings..." />;
   }
+  if (isError) return <ErrorState error={error} onRetry={() => void refetch()} />;
 
   const jobs = data?.items || [];
 
@@ -123,7 +124,7 @@ export function JobsPage() {
                 </button>
                 <span className="text-line-2">•</span>
                 <a
-                  href={`http://localhost:5173/${tenant.slug}/apply/${job.externalRef}`}
+                  href={`${window.location.origin}/${tenant.slug}/apply/${job.externalRef}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 font-semibold text-ink-2 hover:text-brand hover:underline"
@@ -166,11 +167,11 @@ export function JobsPage() {
               <div className="min-w-0 pr-3">
                 <span className="font-semibold text-ink block">Public Candidate Apply URL:</span>
                 <span className="text-ink-muted truncate block font-mono text-[11px]">
-                  http://localhost:5173/{tenant.slug}/apply/{viewJob.externalRef}
+                  {window.location.origin}/{tenant.slug}/apply/{viewJob.externalRef}
                 </span>
               </div>
               <a
-                href={`http://localhost:5173/${tenant.slug}/apply/${viewJob.externalRef}`}
+                href={`${window.location.origin}/${tenant.slug}/apply/${viewJob.externalRef}`}
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center gap-1 font-bold text-brand hover:underline shrink-0"
@@ -206,6 +207,7 @@ export function JobsPage() {
         subtitle="This opening will be immediately accessible on the candidate portal."
       >
         <form onSubmit={handleCreateSubmit} className="space-y-4">
+          {createJobMutation.isError && <ErrorState error={createJobMutation.error} />}
           <Field label="Job Title" htmlFor="job-title" error={!formData.title && createJobMutation.isError ? "Required" : undefined}>
             <Input
               id="job-title"

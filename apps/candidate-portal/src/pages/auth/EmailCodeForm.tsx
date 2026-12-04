@@ -34,13 +34,14 @@ export function EmailCodeForm({
       <form className="flex flex-col gap-3" onSubmit={emailForm.handleSubmit((v) => send(v.email))} noValidate>
         {!fixedEmail && (
           <Field label={t("auth.emailLabel")} htmlFor="email" error={emailForm.formState.errors.email && t("errors.validation_failed")}>
-            <Input id="email" type="email" placeholder="you@example.com" autoComplete="email" inputMode="email" {...emailForm.register("email")} aria-invalid={!!emailForm.formState.errors.email} />
+            <Input id="email" type="email" placeholder="you@example.com" autoComplete="email" inputMode="email" className="min-h-[52px] rounded-[13px]" {...emailForm.register("email")} aria-invalid={!!emailForm.formState.errors.email} />
           </Field>
         )}
-        <Button type="submit" size="lg" block loading={request.isPending} className="!bg-[#2563eb] !text-white hover:!bg-[#1d4ed8]">
+        <Button type="submit" size="lg" block loading={request.isPending} className="!rounded-[13px] shadow-[0_8px_16px_rgba(11,98,77,0.2)]">
           {sendLabel ?? t("auth.sendCode")}
+          {!request.isPending && <span aria-hidden="true">→</span>}
         </Button>
-        <p className="text-xs text-ink-muted">{t("auth.codeHint")}</p>
+        <p className="text-center text-xs leading-relaxed text-ink-muted">{t("auth.codeHint")}</p>
         <InlineError error={request.error} />
       </form>
     );
